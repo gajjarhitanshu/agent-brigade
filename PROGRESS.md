@@ -1,0 +1,13 @@
+# PROGRESS
+
+## 2026-12-17 — Phase 0 (Mac setup)
+Done:
+- Installed gh 2.107.0 and node@22 (v22.24.0, linked). uv, pnpm, Docker, Ollama already present.
+- `scripts/check_setup.sh`: 16 passed, 0 failed.
+- Live checks: Gemini `gemini/gemini-3.5-flash` OK (free tier; `gemini-3.8-flash` errored, `gemini-2.5-flash` no longer available to new users).
+  Local `ollama_chat/qwen3:8b` OK. Embeddings `nomic-embed-text` OK (768 dims).
+- **Local tool calling: WORKS** — qwen3:8b returned a valid `add(a=2, b=3)` call. Waiters can use native tool calls.
+- Note: LiteLLM tries to fetch a model-cost map from GitHub; set `LITELLM_LOCAL_MODEL_COST_MAP=True` to avoid slow timeouts.
+
+Next: user says "Phase 0 done, start Phase 1".
+Open problems: none.

@@ -1,0 +1,38 @@
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class RoleSpec(BaseModel):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    prompt: str = Field(min_length=1)
+    tools: list[str] = []
+    model: str = "waiter"  # a role name in config/models.yaml
+    token_budget: int = Field(gt=0)
+
+
+class Pack(BaseModel):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    name: str
+    goal: str
+    inputs: list[str] = []
+    max_waiters: int = Field(gt=0)
+    roles: list[RoleSpec] = Field(min_length=1)
+    review_checklist: list[str] = Field(min_length=1)
+    output_template: str
+
+    @field_validator("review_checklist")
+    @classmethod
+    def _unique_checks(cls, v: list[str]) -> list[str]:
+        if len(set(v)) != len(v):
+            raise ValueError("duplicate review_checklist items")
+        return v
+
+    @model_validator(mode="after")
+    def _unique_roles(self) -> "Pack":
+        ids = [r.id for r in self.roles]
+        dupes = {i for i in ids if ids.count(i) > 1}
+        if dupes:
+            raise ValueError(f"duplicate role ids: {sorted(dupes)}")
+        return self
+
+    def role(self, role_id: str) -> RoleSpec:
+        return next(r for r in self.roles if r.id == role_id)

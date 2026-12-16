@@ -1,0 +1,28 @@
+id: demo_research
+name: Research and summarise documents
+goal: Answer the user's question from the uploaded documents, with citations
+inputs: [question, documents]
+max_waiters: 4
+roles:
+  - id: reader
+    prompt: Extract the key facts relevant to the question from each document.
+    tools: [pdf_parse]
+    model: waiter
+    token_budget: 20000
+  - id: researcher
+    prompt: Search the knowledge base for evidence; return quotes with chunk ids.
+    tools: [kb_search]
+    model: waiter
+    token_budget: 20000
+  - id: writer
+    prompt: Write the answer from the findings. Every claim cites a chunk id.
+    tools: []
+    model: waiter
+    token_budget: 15000
+  - id: checker
+    prompt: Reject any claim without a valid chunk id. List problems precisely.
+    tools: [kb_search]
+    model: waiter
+    token_budget: 10000
+review_checklist: [answers_the_question, every_claim_cited, no_contradictions]
+output_template: answer.md

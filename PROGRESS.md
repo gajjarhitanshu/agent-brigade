@@ -24,3 +24,8 @@ Next: step 3 — LLM adapter (role→model, fallback, token counting) with fake 
 Done: `config/models.yaml` + env-expanding loader; `LLM` adapter (role→model, manager Gemini→qwen3 fallback on any provider error, `<think>` stripping, tool-call parsing, per-agent `Ledger`, agent token budget + run cap enforcement via `BudgetExceeded`, usage estimate when provider omits it, embeddings). Backend is injectable; 11 new fake-LLM tests, 18 total pass.
 Note: waiter role has no fallback (a failing local model fails the task). Cost is 0 unless `price_per_1m_tokens` is set per role.
 Next: step 4 — pack schema, loader, validator, demo pack + tests.
+
+## 2026-12-17 — Phase 1, step 4
+Done: pack pydantic schema, loader/validator (`PackError` with readable messages: unknown tool, unknown model role, max_waiters over hard cap, duplicate role ids, empty checklist, missing template, bad YAML), `packs/demo_research.yaml` exactly as in DEVELOP.md, `packs/templates/answer.md`. 11 new tests, 29 total pass.
+Note: known tools are a static set (`BUILTIN_TOOLS`) until the registry exists in step 5; switch the validator to the registry then.
+Next: step 5 — tool registry + pdf_parse, calculator.

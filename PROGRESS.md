@@ -11,3 +11,7 @@ Done:
 
 Next: user says "Phase 0 done, start Phase 1".
 Open problems: none.
+
+## 2026-12-17 — Phase 1, step 1
+Done: docker-compose (pgvector pg16 + redis 7, both healthy), `backend/` uv project with deps, FastAPI `/health`, Alembic initial migration (runs, events, documents, chunks; pgvector ext; generated tsvector column), health test passing.
+Next: step 2 — event schema, store, Redis publisher, SSE endpoint + tests.

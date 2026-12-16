@@ -29,3 +29,8 @@ Next: step 4 — pack schema, loader, validator, demo pack + tests.
 Done: pack pydantic schema, loader/validator (`PackError` with readable messages: unknown tool, unknown model role, max_waiters over hard cap, duplicate role ids, empty checklist, missing template, bad YAML), `packs/demo_research.yaml` exactly as in DEVELOP.md, `packs/templates/answer.md`. 11 new tests, 29 total pass.
 Note: known tools are a static set (`BUILTIN_TOOLS`) until the registry exists in step 5; switch the validator to the registry then.
 Next: step 5 — tool registry + pdf_parse, calculator.
+
+## 2026-12-17 — Phase 1, step 5
+Done: `ToolRegistry` (pydantic arg validation, per-role allowlist, errors returned as `{"error": ...}` not raised, LLM tool specs); `calculator` (AST-walk evaluator, no eval; blocks huge exponents, names, attribute access); `pdf_parse` (PyMuPDF, page markers, page range, 30k-char cap, confined to the uploads dir). Pack validator now uses `ALL_TOOL_NAMES` from the registry. 27 new tests, 56 total pass.
+Note: `web_fetch` is intentionally not implemented or accepted by packs yet (off by default per plan). `kb_search` is a known name but registers in step 6.
+Next: step 6 — knowledge ingestion + hybrid `kb_search`.

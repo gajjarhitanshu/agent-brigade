@@ -6,9 +6,9 @@ from pydantic import ValidationError
 from app.config import ROOT
 from app.llm.config import ModelsConfig
 from app.packs.schema import Pack
+from app.tools.registry import ALL_TOOL_NAMES as BUILTIN_TOOLS
 
 PACKS_DIR = ROOT / "packs"
-BUILTIN_TOOLS = {"pdf_parse", "kb_search", "calculator", "web_fetch"}
 
 
 class PackError(Exception):

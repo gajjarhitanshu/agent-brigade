@@ -51,3 +51,28 @@ Done: LangGraph flow `intake → plan → hire → dispatch ⇄ waiter (parallel
 - 15 engine tests with a scripted fake LLM (parallelism, rejection+retry, bad citation, exhausted retries, plan repair/failure, Gemini→local fallback). Mutation-checked the parallel test. 89 total pass.
 NOT yet verified against real models or a live worker/API process: do that after step 8.
 Next: step 8 — approval interrupt + `POST /runs/{id}/approve`.
+
+## 2026-12-17 — Phase 1 COMPLETE (steps 8–11 + live verification)
+Built: approval pause (LangGraph interrupt, Postgres checkpointer, `POST /runs/{id}/approve`, atomic claim so double-clicks 409, approval wait excluded from the bill); optional Langfuse tracing (skips cleanly without keys; **not verified with real keys**, none set); Next.js order form + live text timeline (`web/`); eval script `uv run python -m app.evals`; README.
+
+### Done-when checklist (Phase 1)
+- [x] `docker compose up -d` + `uv run fastapi dev` + `uv run arq app.worker.WorkerSettings` + `pnpm dev` all started and used together.
+- [x] Demo order with 2 PDFs (harbor + nimbus) end-to-end with approval, cited answer and bill (real models; via API script, and via the browser with 1 PDF).
+- [x] Parallel tasks: real run cb438fb9… — t1 and t2 `task.started` 16 ms apart, overlapping ~2 min. Also a mutation-checked unit test.
+- [x] Forced bad answer → `review.rejected` → retry → `review.passed` on real models (`ENGINE_DEBUG_FORCE_BAD_ANSWER=1`, run 39e3943a…). Also covered by tests (bad/numeric/missing citations, manager rejection, exhausted retries → flagged).
+- [x] Reload mid-run restores the full timeline — checked in the browser during planning and again at the approval pause (SSE replay).
+- [x] Manager falls back to local model when Gemini errors — checked with an invalid key against real services, and it happened for real when the free quota ran out.
+- [x] 113 backend tests pass (fake LLM, throwaway DB); web lint + typecheck clean; eval script runs. Final eval, all-local manager: answers_the_question 5/5, every_claim_cited 5/5, no_contradictions 5/5.
+- [ ] User approves moving to Phase 2.
+
+### Things learned from real runs (not visible to fake-LLM tests)
+- **Gemini free tier = 20 requests/day per model** (429 RESOURCE_EXHAUSTED). Each order uses ≥2 manager calls (plan + review, more on retries), so ~8 orders/day. When exhausted the manager silently ran on qwen3:8b; events now record `fallback_reason`. Decision needed from user: accept, or add another free Gemini model (separate quota) to the fallback chain.
+- Gemini latency is erratic (4–100 s for tiny calls); `gemini-3.7-flash` took 187 s; `gemini-3.8-flash` errored; `gemini-2.5-flash` no longer offered to new users.
+- qwen3:8b thinking is slow and breaks Ollama JSON mode: `think: false` (models.yaml) fixed both (556 s → ~90 s per order, review `{}` → valid).
+- Local models fabricate citations (`[chunk:2]`, file names, copied prompt examples). Defences: strict `[chunk:<id>]` validation against retrieved ids, valid ids listed to waiters and in rejections, no example ids in prompts (tested), one nudge when a waiter skips its tools, `require_citations` pack flag (additive to the DEVELOP.md pack format).
+- Timings now (local manager): 54–165 s per order. Retrieval is only evaluated on 3 tiny synthetic PDFs, so quality on real documents is unproven.
+
+### Known limits / deviations
+- No reject-with-comment path, only approve. Scanned PDFs rejected (no OCR). `web_fetch` not implemented. Generic mode (no pack) not built (marked lower priority in DEVELOP.md).
+- Order form lives on `/`, timeline on `/runs/[id]` (DEVELOP.md described one page).
+- Browser file picker sets one file at a time in my test tooling; the form supports multiple.

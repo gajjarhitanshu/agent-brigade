@@ -46,3 +46,40 @@ async def run_id(bus):
     async with bus.sessions() as s, s.begin():
         s.add(Run(id=rid, pack_id="demo", question="q"))
     return rid
+
+
+def fake_embed_backend():
+    """Deterministic bag-of-words embedding: texts sharing words are close. Counts calls."""
+    import hashlib
+    import math
+    import re
+    from types import SimpleNamespace as NS
+
+    calls = []
+
+    async def embed(model, input):
+        calls.append(list(input))
+        out = []
+        for t in input:
+            v = [0.0] * 768
+            for w in re.findall(r"[a-z0-9]+", t.lower()):
+                v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 768] += 1.0
+            n = math.sqrt(sum(x * x for x in v)) or 1.0
+            out.append({"embedding": [x / n for x in v]})
+        return NS(data=out)
+
+    embed.calls = calls
+    return embed
+
+
+@pytest_asyncio.fixture
+async def kb(bus, tmp_path):
+    from app.knowledge.service import KnowledgeBase
+    from app.llm.adapter import LLM
+    from app.llm.config import load_models_config
+
+    cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
+    backend = fake_embed_backend()
+    k = KnowledgeBase(bus.sessions, LLM(cfg, embed_backend=backend), tmp_path / "uploads")
+    k.embed_calls = backend.calls
+    return k

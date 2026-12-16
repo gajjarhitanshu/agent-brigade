@@ -34,3 +34,9 @@ Next: step 5 — tool registry + pdf_parse, calculator.
 Done: `ToolRegistry` (pydantic arg validation, per-role allowlist, errors returned as `{"error": ...}` not raised, LLM tool specs); `calculator` (AST-walk evaluator, no eval; blocks huge exponents, names, attribute access); `pdf_parse` (PyMuPDF, page markers, page range, 30k-char cap, confined to the uploads dir). Pack validator now uses `ALL_TOOL_NAMES` from the registry. 27 new tests, 56 total pass.
 Note: `web_fetch` is intentionally not implemented or accepted by packs yet (off by default per plan). `kb_search` is a known name but registers in step 6.
 Next: step 6 — knowledge ingestion + hybrid `kb_search`.
+
+## 2026-12-17 — Phase 1, step 6
+Done: parsing (PDF per page; TXT/MD split by headings), paragraph chunking (~650 tok target, 800 max, 80 overlap, metadata kept), `KnowledgeBase.ingest` (sha256 cache: same bytes never re-parsed/re-embedded; file saved as `uploads/<hash>.<ext>` for pdf_parse), hybrid `search` (tsvector OR-query + pgvector cosine, 30 candidates each, RRF k=60, top 8, optional document scope), `kb_search` tool, `POST/GET /documents` (25 MB cap, 422 on unsupported/empty/scanned). nomic task prefixes (`search_document:` / `search_query:`) applied. Registry now == `ALL_TOOL_NAMES`. 18 new tests, 74 total pass.
+Real-model smoke test: embeddings are 768-dim, 2 of 3 toy queries ranked the right section first (third had it in top 2). Judge retrieval properly in the step 11 eval.
+Known limits: scanned/image PDFs are rejected (no OCR); PDFs have no heading metadata.
+Next: step 7 — LangGraph flow (manager plan/review, waiters) + Arq worker.

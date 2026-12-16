@@ -1,10 +1,11 @@
 from app.tools.calculator import calculator
+from app.tools.kb_search import kb_search
 from app.tools.pdf_parse import pdf_parse
 from app.tools.registry import ToolRegistry
 
 
 def default_registry() -> ToolRegistry:
     r = ToolRegistry()
-    r.register(pdf_parse)
-    r.register(calculator)
+    for t in (pdf_parse, calculator, kb_search):
+        r.register(t)
     return r

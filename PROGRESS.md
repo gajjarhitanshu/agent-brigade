@@ -40,3 +40,14 @@ Done: parsing (PDF per page; TXT/MD split by headings), paragraph chunking (~650
 Real-model smoke test: embeddings are 768-dim, 2 of 3 toy queries ranked the right section first (third had it in top 2). Judge retrieval properly in the step 11 eval.
 Known limits: scanned/image PDFs are rejected (no OCR); PDFs have no heading metadata.
 Next: step 7 — LangGraph flow (manager plan/review, waiters) + Arq worker.
+
+## 2026-12-17 — Phase 1, step 7
+Done: LangGraph flow `intake → plan → hire → dispatch ⇄ waiter (parallel via Send) → review → assemble → serve`.
+- Manager (`engine/manager.py`): JSON plan/review with one repair retry then readable `ManagerError`; plan validation (known roles, unique ids, deps exist, no cycles, role cap = min(pack.max_waiters, hard cap 7), budgets clamped to the role's, `final_task` defaulting to last sink).
+- Waiters (`engine/waiter.py`): generic tool loop (max 6 steps), per-task-attempt token budget, emits task.started / tool.called / knowledge.retrieved / task.completed.
+- Review: deterministic check first (cited `[chunk:<uuid>]` ids must have been retrieved), then manager review vs pack checklist. Reject → only affected tasks + their dependents are redone with feedback; max 2 retries, then served with `flagged: true`.
+- Serve: bill per agent (tokens, duration, cost), sources = cited retrieved chunks; result persisted before `order.served`.
+- Runner never raises: any failure → `run.failed` with readable message. Arq worker (`app.worker.WorkerSettings`), `POST /runs`, `GET /runs/{id}`, `GET /packs`.
+- 15 engine tests with a scripted fake LLM (parallelism, rejection+retry, bad citation, exhausted retries, plan repair/failure, Gemini→local fallback). Mutation-checked the parallel test. 89 total pass.
+NOT yet verified against real models or a live worker/API process: do that after step 8.
+Next: step 8 — approval interrupt + `POST /runs/{id}/approve`.

@@ -1,0 +1,240 @@
+import asyncio
+import json
+import re
+import uuid
+from types import SimpleNamespace as NS
+
+import pymupdf
+import pytest
+
+from app.engine.manager import Plan, extract_json, validate_plan
+from app.engine.runner import run_order
+from app.engine.runs import create_run, get_run
+from app.engine.state import Deps
+from app.events.schema import EventType as T
+from app.llm.adapter import LLM
+from app.llm.config import Limits, load_models_config
+from app.packs.loader import PACKS_DIR, load_pack
+from app.tools import default_registry
+
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+PLAN = {"summary": "read, research, write, check", "final_task": "t3", "tasks": [
+    {"id": "t1", "role": "reader", "instruction": "Read the report", "depends_on": []},
+    {"id": "t2", "role": "researcher", "instruction": "Find revenue evidence", "depends_on": []},
+    {"id": "t3", "role": "writer", "instruction": "Write the answer", "depends_on": ["t1", "t2"]},
+    {"id": "t4", "role": "checker", "instruction": "Check the answer", "depends_on": ["t3"]}]}
+
+
+def reply(content="", tool=None, p=100, c=20):
+    tc = [NS(id="call_1", function=NS(name=tool[0], arguments=json.dumps(tool[1])))] if tool else None
+    return NS(choices=[NS(message=NS(content=content, tool_calls=tc))], usage=NS(prompt_tokens=p, completion_tokens=c))
+
+
+class ScriptedLLM:
+    """Plays manager and waiters. Behaviour switches let tests force specific failures."""
+
+    def __init__(self):
+        self.plan_replies = [json.dumps(PLAN)]
+        self.review_mode = "pass"          # pass | reject_once | always_reject
+        self.writer_cites = "good_after_feedback"   # good | bad_first | good_after_feedback
+        self.fail_models: set[str] = set()
+        self.review_calls = 0
+        self.writer_calls = 0
+        self.models_used: list[str] = []
+
+    async def __call__(self, model, messages, max_tokens=None, tools=None, response_format=None):
+        self.models_used.append(model)
+        if model in self.fail_models:
+            raise RuntimeError("401 invalid api key")
+        await asyncio.sleep(0.03)
+        system = messages[0]["content"]
+        if system.startswith("# PLAN"):
+            return reply(self.plan_replies.pop(0) if len(self.plan_replies) > 1 else self.plan_replies[0])
+        if system.startswith("# REVIEW"):
+            self.review_calls += 1
+            ok = self.review_mode == "pass" or (self.review_mode == "reject_once" and self.review_calls > 1)
+            return reply(json.dumps({"passed": ok, "failed_checks": [] if ok else ["no_contradictions"],
+                                     "reason": "" if ok else "Contradiction between paragraphs.",
+                                     "retry_tasks": [] if ok else ["t3"]}))
+        role = re.search(r"You are the (\w+) on a team", system).group(1)
+        tool_msgs = [m for m in messages if m["role"] == "tool"]
+        user = messages[1]["content"]
+        if role == "reader":
+            if not tool_msgs:
+                stored = re.search(r"\(file: ([^)]+)\)", system).group(1)
+                return reply(tool=("pdf_parse", {"file": stored}))
+            return reply("Facts: revenue was 40 million dollars.")
+        if role == "researcher":
+            if not tool_msgs:
+                return reply(tool=("kb_search", {"query": "revenue"}))
+            chunk = json.loads(tool_msgs[-1]["content"])["result"][0]["chunk_id"]
+            return reply(f"Evidence: revenue grew to 40 million [chunk:{chunk}]")
+        if role == "writer":
+            self.writer_calls += 1
+            real = re.search(UUID, user).group(0)
+            has_feedback = "Reviewer feedback" in user
+            bad = self.writer_cites == "bad_first" and not has_feedback
+            cite = str(uuid.uuid4()) if bad else real
+            return reply(f"Revenue was 40 million dollars [chunk:{cite}]")
+        return reply("No problems found.")
+
+
+def make_pdf(path):
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Annual report. Revenue grew to 40 million dollars in 2025.")
+    doc.save(path)
+
+
+@pytest.fixture
+async def env(bus, kb, tmp_path):
+    cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
+    fake = ScriptedLLM()
+    llm = LLM(cfg, backend=fake)
+    pdf = tmp_path / "r.pdf"
+    make_pdf(pdf)
+    doc, _ = await kb.ingest("report.pdf", pdf.read_bytes())
+    deps = Deps(sessions=bus.sessions, bus=bus, llm=llm, registry=default_registry(), kb=kb,
+                packs={"demo_research": load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)},
+                models=cfg, templates_dir=PACKS_DIR / "templates")
+
+    async def go():
+        run = await create_run(bus.sessions, "demo_research", "How much revenue did we make?", [str(doc.id)])
+        await run_order(deps, run.id)
+        events = await bus.list_after(run.id)
+        return run.id, events, await get_run(bus.sessions, run.id)
+
+    return NS(fake=fake, go=go, deps=deps, doc=doc)
+
+
+def types(events):
+    return [e.type for e in events]
+
+
+async def test_happy_path(env):
+    _run_id, events, run = await env.go()
+    t = types(events)
+    assert t[0] == T.ORDER_RECEIVED and t[1] == T.PLAN_CREATED and t[-1] == T.ORDER_SERVED
+    assert t.count(T.WAITER_HIRED) == 4 and T.REVIEW_PASSED in t and T.REVIEW_REJECTED not in t
+    assert [e.seq for e in events] == list(range(1, len(events) + 1))
+    assert run.status == "served" and not run.result["flagged"]
+    assert "40 million" in run.result["answer"] and "report.pdf" in run.result["answer"]
+    assert run.result["sources"][0]["document"] == "report.pdf"
+    assert any(e.type == T.TOOL_CALLED and e.payload["tool"] == "pdf_parse" for e in events)
+    assert any(e.type == T.KNOWLEDGE_RETRIEVED and e.payload["chunks"] for e in events)
+
+
+async def test_independent_tasks_run_in_parallel(env):
+    _, events, _ = await env.go()
+    started = {e.task_id: e.seq for e in events if e.type == T.TASK_STARTED}
+    first_done = min(e.seq for e in events if e.type == T.TASK_COMPLETED)
+    assert started["t1"] < first_done and started["t2"] < first_done  # both running at once
+    waiting = [e for e in events if e.type == T.TASK_WAITING]
+    assert {e.task_id for e in waiting} == {"t3", "t4"}
+    assert started["t3"] > first_done  # dependent task waited
+
+
+async def test_bill(env):
+    _, _events, run = await env.go()
+    bill = run.result["bill"]
+    assert bill["tokens"] > 0 and bill["duration_ms"] >= 0
+    roles = {a["role"] for a in bill["agents"]}
+    assert {"manager", "reader", "researcher", "writer", "checker"} <= roles
+    assert sum(a["tokens"] for a in bill["agents"]) == bill["tokens"]
+
+
+async def test_manager_rejection_then_retry_succeeds(env):
+    env.fake.review_mode = "reject_once"
+    _, events, run = await env.go()
+    t = types(events)
+    assert t.index(T.REVIEW_REJECTED) < t.index(T.REVIEW_PASSED)
+    assert env.fake.writer_calls == 2
+    starts = [e for e in events if e.type == T.TASK_STARTED]
+    assert [e.task_id for e in starts].count("t3") == 2 and [e.task_id for e in starts].count("t4") == 2
+    assert [e.task_id for e in starts].count("t1") == 1  # only affected tasks redone
+    assert run.status == "served" and not run.result["flagged"]
+
+
+async def test_bad_citation_caught_without_asking_manager(env):
+    env.fake.writer_cites = "bad_first"
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 1 and "never retrieved" in rej[0].payload["reason"]
+    assert env.fake.review_calls == 1  # only the second review reached the manager
+    assert run.status == "served" and not run.result["flagged"]
+
+
+async def test_retries_exhausted_serves_flagged(env):
+    env.fake.review_mode = "always_reject"
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 3 and rej[-1].payload["giving_up"]  # first try + 2 retries
+    assert types(events)[-1] == T.ORDER_SERVED and run.result["flagged"] is True
+
+
+async def test_plan_repaired_after_invalid_json(env):
+    env.fake.plan_replies = ["this is not json", json.dumps(PLAN)]
+    _, events, run = await env.go()
+    assert T.PLAN_CREATED in types(events) and run.status == "served"
+
+
+async def test_run_fails_readably_when_plan_stays_invalid(env):
+    bad = dict(PLAN, tasks=[dict(PLAN["tasks"][0], role="chef")])
+    env.fake.plan_replies = [json.dumps(bad)]
+    _, events, run = await env.go()
+    assert types(events)[-1] == T.RUN_FAILED and run.status == "failed"
+    assert "unknown role 'chef'" in events[-1].payload["message"]
+
+
+async def test_manager_falls_back_to_local_model(env):
+    env.fake.fail_models = {"g"}  # Gemini rejects the key
+    _, events, run = await env.go()
+    plan_ev = next(e for e in events if e.type == T.PLAN_CREATED)
+    assert plan_ev.payload["fell_back"] is True and run.status == "served"
+
+
+async def test_unknown_pack_fails_cleanly(env, bus):
+    run = await create_run(bus.sessions, "nope", "q?", [])
+    await run_order(env.deps, run.id)
+    last = (await bus.list_after(run.id))[-1]
+    assert last.type == T.RUN_FAILED and "pack 'nope' not found" in last.payload["message"]
+
+
+# --- plan validation unit tests ---
+@pytest.fixture
+def pack():
+    cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
+    return load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)
+
+
+def mk(*tasks):
+    return Plan(tasks=[{"id": i, "role": r, "instruction": "x", "depends_on": d} for i, r, d in tasks])
+
+
+def test_validate_rejects_cycle(pack):
+    with pytest.raises(ValueError, match="cycle"):
+        validate_plan(mk(("a", "reader", ["b"]), ("b", "writer", ["a"])), pack, Limits())
+
+
+def test_validate_rejects_unknown_dependency(pack):
+    with pytest.raises(ValueError, match="unknown task"):
+        validate_plan(mk(("a", "reader", ["zzz"])), pack, Limits())
+
+
+def test_validate_role_cap(pack):
+    pack.max_waiters = 2
+    with pytest.raises(ValueError, match="at most 2"):
+        validate_plan(mk(("a", "reader", []), ("b", "writer", []), ("c", "checker", [])), pack, Limits())
+
+
+def test_validate_clamps_budget_and_picks_final_sink(pack):
+    p = mk(("a", "reader", []), ("b", "writer", ["a"]))
+    p.tasks[0].token_budget = 10**9
+    out = validate_plan(p, pack, Limits())
+    assert out.tasks[0].token_budget == 20000 and out.tasks[1].token_budget == 15000
+    assert out.final_task == "b"
+
+
+def test_extract_json_handles_fences_and_chatter():
+    assert extract_json('Sure!\n```json\n{"a": 1}\n```') == {"a": 1}
+    with pytest.raises(ValueError):
+        extract_json("nothing here")

@@ -32,6 +32,16 @@ class Plan(BaseModel):
     def task(self, task_id: str) -> TaskSpec:
         return next(t for t in self.tasks if t.id == task_id)
 
+    def ancestors(self, task_id: str) -> set[str]:
+        """The task itself plus everything it (transitively) depends on."""
+        out, stack = set(), [task_id]
+        while stack:
+            t = stack.pop()
+            if t not in out:
+                out.add(t)
+                stack += self.task(t).depends_on
+        return out
+
     def dependents_closure(self, ids: set[str]) -> set[str]:
         """ids plus every task that (transitively) depends on them."""
         out = set(ids)
@@ -96,6 +106,11 @@ def validate_plan(plan: Plan, pack: Pack, limits: Limits) -> Plan:
         plan.final_task = sinks[-1]
     elif plan.final_task not in ids:
         raise ValueError(f"final_task '{plan.final_task}' is not a task id")
+    if pack.require_citations:
+        searchers = {r.id for r in pack.roles if "kb_search" in r.tools}
+        if not any(plan.task(t).role in searchers for t in plan.ancestors(plan.final_task)):
+            raise ValueError("this pack requires citations, so the final task must depend (directly or not) on a "
+                              f"task whose role can search the knowledge base (one of {sorted(searchers)})")
     return plan
 
 

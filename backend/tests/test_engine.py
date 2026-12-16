@@ -37,7 +37,7 @@ class ScriptedLLM:
     def __init__(self):
         self.plan_replies = [json.dumps(PLAN)]
         self.review_mode = "pass"          # pass | reject_once | always_reject
-        self.writer_cites = "good_after_feedback"   # good | bad_first | good_after_feedback
+        self.writer_cites = "good_after_feedback"   # good | bad_first | numeric_first | none_first
         self.fail_models: set[str] = set()
         self.review_calls = 0
         self.writer_calls = 0
@@ -74,8 +74,10 @@ class ScriptedLLM:
             self.writer_calls += 1
             real = re.search(UUID, user).group(0)
             has_feedback = "Reviewer feedback" in user
-            bad = self.writer_cites == "bad_first" and not has_feedback
-            cite = str(uuid.uuid4()) if bad else real
+            first = not has_feedback
+            if self.writer_cites == "none_first" and first:
+                return reply("Revenue was 40 million dollars.")
+            cite = {"bad_first": str(uuid.uuid4()), "numeric_first": "2"}.get(self.writer_cites if first else "", real)
             return reply(f"Revenue was 40 million dollars [chunk:{cite}]")
         return reply("No problems found.")
 
@@ -206,7 +208,9 @@ async def test_unknown_pack_fails_cleanly(env, bus):
 @pytest.fixture
 def pack():
     cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
-    return load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)
+    p = load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)
+    p.require_citations = False  # the citation rule has its own tests below
+    return p
 
 
 def mk(*tasks):
@@ -272,3 +276,32 @@ async def test_failure_during_resume_is_reported(env):
     await resume_order(env.deps, run_id)
     last = (await env.deps.bus.list_after(run_id))[-1]
     assert last.type == T.RUN_FAILED and "not found" in last.payload["message"]
+
+
+@pytest.mark.parametrize("mode,fragment", [("numeric_first", "never retrieved: 2"), ("none_first", "no citations")])
+async def test_malformed_or_missing_citations_rejected_deterministically(env, mode, fragment):
+    env.fake.writer_cites = mode
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 1 and fragment in rej[0].payload["reason"]
+    assert env.fake.review_calls == 1 and run.status == "served" and not run.result["flagged"]
+
+
+async def test_plan_without_searching_task_is_refused_when_citations_required(env):
+    no_search = {"summary": "s", "final_task": "t2", "tasks": [
+        {"id": "t1", "role": "reader", "instruction": "read", "depends_on": []},
+        {"id": "t2", "role": "writer", "instruction": "write", "depends_on": ["t1"]}]}
+    env.fake.plan_replies = [json.dumps(no_search), json.dumps(PLAN)]  # repaired on the second try
+    _, events, run = await env.go()
+    assert run.status == "served" and next(e for e in events if e.type == T.PLAN_CREATED).payload["tasks"][1]["role"] == "researcher"
+    env.fake.plan_replies = [json.dumps(no_search)]
+    _, events, run = await env.go()
+    assert run.status == "failed" and "requires citations" in events[-1].payload["message"]
+
+
+def test_validate_citation_rule(pack):
+    pack.require_citations = True
+    with pytest.raises(ValueError, match="requires citations"):
+        validate_plan(mk(("a", "reader", []), ("b", "writer", ["a"])), pack, Limits())
+    ok = validate_plan(mk(("a", "researcher", []), ("b", "writer", ["a"])), pack, Limits())
+    assert ok.final_task == "b"

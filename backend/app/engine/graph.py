@@ -14,15 +14,11 @@ from app.engine.manager import (
     validate_plan,
 )
 from app.engine.runs import set_status
-from app.engine.state import UUID_RE, RunCtx, RunState
+from app.engine.state import RunCtx, RunState, cited_ids
 from app.engine.waiter import run_task
 from app.events.schema import EventType as T
 
 OTHERS_CHARS = 1500
-
-
-def _cited(text: str) -> set[str]:
-    return {m.lower() for m in UUID_RE.findall(text)}
 
 
 def build_graph(rc: RunCtx, checkpointer=None):
@@ -41,6 +37,9 @@ def build_graph(rc: RunCtx, checkpointer=None):
         messages = [{"role": "system", "content": render(
             "plan", goal=pack.goal, question=rc.question, documents=rc.docs_text,
             max_waiters=min(pack.max_waiters, limits.max_waiters_hard_cap),
+            citation_rule=("- Citations are required: the task that produces the final answer must depend on a task whose "
+                           "role can search the knowledge base (kb_search), so that every claim can cite a chunk.")
+            if pack.require_citations else "",
             roles="\n".join(f"- {r.id}: {r.prompt} (tools: {', '.join(r.tools) or 'none'})" for r in pack.roles))}]
         p, res = await ask_json(rc.deps.llm, messages, Plan, ledger=rc.ledger, what="plan", trace_id=rc.trace_id,
                                 validate=lambda x: validate_plan(x, pack, limits))
@@ -100,11 +99,18 @@ def build_graph(rc: RunCtx, checkpointer=None):
         attempt = state["retries"]
         if rc.deps.debug_force_bad_answer and attempt == 0:  # DEV ONLY: simulate a hallucinated citation
             answer += f" [chunk:{uuid.uuid4()}]"
-        bogus = sorted(_cited(answer) - set(retrieved))
-        if bogus:  # deterministic check: cited chunk ids must have been retrieved
+        cites = cited_ids(answer)
+        bogus = [c for c in cites if c not in retrieved]
+        reason: str | None = None
+        if bogus:  # deterministic check: every [chunk:...] must be an id the knowledge base returned
+            reason = ("The answer cites chunk ids that were never retrieved: " + ", ".join(bogus)
+                      + ". Cite only the full chunk_id values returned by the knowledge base search, "
+                        "written as [chunk:<chunk_id>].")
+        elif pack.require_citations and not cites:
+            reason = "The answer has no citations. Cite every claim as [chunk:<chunk_id>] using retrieved chunk ids."
+        if reason:
             verdict = Review(passed=False, failed_checks=["every_claim_cited"], retry_tasks=[p.final_task],
-                             reason="The answer cites chunk ids that were never retrieved: " + ", ".join(bogus)
-                                    + ". Cite only chunk ids returned by the knowledge base search.")
+                             reason=reason)
         else:
             others = "\n".join(f"[{k}] {v['output'][:OTHERS_CHARS]}" for k, v in results.items()
                                if k != p.final_task) or "(none)"
@@ -114,7 +120,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
                 chunk_ids=", ".join(list(retrieved)[:40]) or "(none)")}]
             verdict, res = await ask_json(rc.deps.llm, msgs, Review, ledger=rc.ledger, what="review", trace_id=rc.trace_id)
             spend = {"manager": {"prompt": res.usage.prompt, "completion": res.usage.completion, "ms": 0}}
-        update = {"spend": spend} if not bogus else {}
+        update = {} if reason else {"spend": spend}  # deterministic rejections cost no manager tokens
         if verdict.passed:
             await rc.emit(T.REVIEW_PASSED, "manager", attempt=attempt, checks=pack.review_checklist)
             return {**update, "review": verdict.model_dump()}
@@ -137,7 +143,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
     async def assemble(state: RunState):
         p, retrieved = plan_of(state), state.get("retrieved", {})
         answer = state["results"][p.final_task]["output"]
-        cited = [c for c in dict.fromkeys(m.lower() for m in UUID_RE.findall(answer)) if c in retrieved]
+        cited = [c for c in cited_ids(answer) if c in retrieved]
         sources = [{"chunk_id": c, **retrieved[c]} for c in cited]
         template = (rc.deps.templates_dir / pack.output_template).read_text()
         rendered = template.replace("{{ answer }}", answer).replace(

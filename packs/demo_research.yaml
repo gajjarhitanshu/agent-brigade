@@ -26,3 +26,4 @@ roles:
     token_budget: 10000
 review_checklist: [answers_the_question, every_claim_cited, no_contradictions]
 output_template: answer.md
+require_citations: true

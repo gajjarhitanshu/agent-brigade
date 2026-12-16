@@ -95,7 +95,12 @@ class LLM:
         models = [rc.model] + ([rc.fallback] if rc.fallback else [])
         last_err: Exception | None = None
         for i, model in enumerate(models):
-            extra = {"num_ctx": rc.num_ctx} if rc.num_ctx and model.startswith("ollama") else {}
+            extra: dict[str, Any] = {}
+            if model.startswith("ollama"):
+                if rc.num_ctx:
+                    extra["num_ctx"] = rc.num_ctx
+                if rc.think is not None:
+                    extra["think"] = rc.think
             try:
                 resp = await backend(model=model, **kwargs, **extra)
             except Exception as e:  # noqa: BLE001 - provider error / bad key / rate limit -> try fallback

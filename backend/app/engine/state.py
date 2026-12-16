@@ -13,7 +13,12 @@ from app.packs.schema import Pack
 from app.tools.registry import ToolContext, ToolRegistry
 from app.tracing import tracing_enabled
 
-UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+CHUNK_TAG = re.compile(r"\[chunk:\s*([^\]]*?)\s*\]", re.IGNORECASE)
+
+
+def cited_ids(text: str) -> list[str]:
+    """Ids inside [chunk:...] tags, lowercased, de-duplicated, in order."""
+    return list(dict.fromkeys(m.lower() for m in CHUNK_TAG.findall(text)))
 
 
 def merge(a: dict, b: dict) -> dict:

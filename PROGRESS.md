@@ -15,3 +15,7 @@ Open problems: none.
 ## 2026-12-17 — Phase 1, step 1
 Done: docker-compose (pgvector pg16 + redis 7, both healthy), `backend/` uv project with deps, FastAPI `/health`, Alembic initial migration (runs, events, documents, chunks; pgvector ext; generated tsvector column), health test passing.
 Next: step 2 — event schema, store, Redis publisher, SSE endpoint + tests.
+
+## 2026-12-17 — Phase 1, step 2
+Done: event schema (14 types, terminal = order.served/run.failed), `EventBus` (Postgres store with per-run row lock for strictly increasing seq, Redis publish after commit), replay-then-live stream with dedupe and gap fill, `GET /runs/{id}/events?after=` SSE route. 7 tests pass (separate `agents_test` DB, fakeredis).
+Next: step 3 — LLM adapter (role→model, fallback, token counting) with fake LLM tests.

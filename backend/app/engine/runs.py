@@ -23,6 +23,14 @@ async def set_status(sessions, run_id: uuid.UUID, status: str, result: dict | No
         await s.execute(update(Run).where(Run.id == run_id).values(**values))
 
 
+async def claim_approval(sessions, run_id: uuid.UUID) -> bool:
+    """Atomically move awaiting_approval -> approved. False if the run is not waiting (double click, wrong state)."""
+    async with sessions() as s, s.begin():
+        res = await s.execute(update(Run).where(Run.id == run_id, Run.status == "awaiting_approval")
+                              .values(status="approved").returning(Run.id))
+        return res.first() is not None
+
+
 async def run_documents(sessions, document_ids: list[str]) -> list[dict]:
     """Documents for a run, with the stored file name that pdf_parse can open."""
     if not document_ids:

@@ -100,12 +100,13 @@ def validate_plan(plan: Plan, pack: Pack, limits: Limits) -> Plan:
 
 
 async def ask_json(llm: LLM, messages: list[dict], model_cls: type[BaseModel], *, ledger: Ledger,
-                   validate=None, what: str):
+                   validate=None, what: str, trace_id: str | None = None):
     """Manager call -> validated pydantic object. One repair retry, then ManagerError."""
     messages = list(messages)
     last_err = ""
     for attempt in range(2):
-        res = await llm.complete("manager", messages, ledger=ledger, agent_id="manager", json_mode=True)
+        res = await llm.complete("manager", messages, ledger=ledger, agent_id="manager", json_mode=True,
+                                trace_id=trace_id)
         try:
             obj = model_cls.model_validate(extract_json(res.content))
             return (validate(obj) if validate else obj), res

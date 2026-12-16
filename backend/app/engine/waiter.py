@@ -50,7 +50,8 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
         for step in range(MAX_STEPS + 1):
             last = step == MAX_STEPS
             res = await rc.deps.llm.complete(role.model, messages, ledger=rc.ledger, agent_id=ledger_key,
-                                             token_budget=budget, tools=None if last or not specs else specs)
+                                             token_budget=budget, tools=None if last or not specs else specs,
+                                             trace_id=rc.trace_id)
             usage.prompt += res.usage.prompt
             usage.completion += res.usage.completion
             if res.content:

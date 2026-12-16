@@ -6,9 +6,10 @@ from types import SimpleNamespace as NS
 
 import pymupdf
 import pytest
+from langgraph.checkpoint.memory import MemorySaver
 
 from app.engine.manager import Plan, extract_json, validate_plan
-from app.engine.runner import run_order
+from app.engine.runner import resume_order, run_order
 from app.engine.runs import create_run, get_run
 from app.engine.state import Deps
 from app.events.schema import EventType as T
@@ -42,7 +43,7 @@ class ScriptedLLM:
         self.writer_calls = 0
         self.models_used: list[str] = []
 
-    async def __call__(self, model, messages, max_tokens=None, tools=None, response_format=None):
+    async def __call__(self, model, messages, max_tokens=None, tools=None, response_format=None, **kw):
         self.models_used.append(model)
         if model in self.fail_models:
             raise RuntimeError("401 invalid api key")
@@ -95,11 +96,13 @@ async def env(bus, kb, tmp_path):
     doc, _ = await kb.ingest("report.pdf", pdf.read_bytes())
     deps = Deps(sessions=bus.sessions, bus=bus, llm=llm, registry=default_registry(), kb=kb,
                 packs={"demo_research": load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)},
-                models=cfg, templates_dir=PACKS_DIR / "templates")
+                models=cfg, templates_dir=PACKS_DIR / "templates", checkpointer=MemorySaver())
 
-    async def go():
+    async def go(approve=True):
         run = await create_run(bus.sessions, "demo_research", "How much revenue did we make?", [str(doc.id)])
         await run_order(deps, run.id)
+        if approve and (await get_run(bus.sessions, run.id)).status == "awaiting_approval":
+            await resume_order(deps, run.id)
         events = await bus.list_after(run.id)
         return run.id, events, await get_run(bus.sessions, run.id)
 
@@ -238,3 +241,34 @@ def test_extract_json_handles_fences_and_chatter():
     assert extract_json('Sure!\n```json\n{"a": 1}\n```') == {"a": 1}
     with pytest.raises(ValueError):
         extract_json("nothing here")
+
+
+# --- approval ---
+async def test_pauses_for_approval_then_serves(env):
+    run_id, events, run = await env.go(approve=False)
+    t = types(events)
+    assert t[-1] == T.APPROVAL_REQUESTED and T.ORDER_SERVED not in t
+    assert run.status == "awaiting_approval" and run.result is None
+    assert "40 million" in events[-1].payload["answer"]
+
+    await asyncio.sleep(0.2)  # human thinking time
+    await resume_order(env.deps, run_id)
+    events = await env.deps.bus.list_after(run_id)
+    t = types(events)
+    assert t[-3:] == [T.APPROVAL_REQUESTED, T.APPROVAL_GIVEN, T.ORDER_SERVED]
+    given = next(e for e in events if e.type == T.APPROVAL_GIVEN)
+    assert given.payload["waited_ms"] >= 200
+    # the human's thinking time is not part of the billed duration
+    run = await get_run(env.deps.sessions, run_id)
+    assert run.status == "served"
+    assert run.result["bill"]["duration_ms"] < given.payload["waited_ms"] + 2000
+    assert [e.seq for e in events] == list(range(1, len(events) + 1))  # no duplicated pre-interrupt events
+    assert t.count(T.APPROVAL_REQUESTED) == 1
+
+
+async def test_failure_during_resume_is_reported(env):
+    run_id, _, _ = await env.go(approve=False)
+    env.deps.packs = {}  # pack vanished between pause and resume
+    await resume_order(env.deps, run_id)
+    last = (await env.deps.bus.list_after(run_id))[-1]
+    assert last.type == T.RUN_FAILED and "not found" in last.payload["message"]

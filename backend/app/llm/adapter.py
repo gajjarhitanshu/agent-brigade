@@ -74,7 +74,8 @@ class LLM:
 
     async def complete(self, role: str, messages: list[dict], *, ledger: Ledger | None = None,
                        agent_id: str | None = None, token_budget: int | None = None,
-                       tools: list[dict] | None = None, json_mode: bool = False) -> LLMResult:
+                       tools: list[dict] | None = None, json_mode: bool = False,
+                       trace_id: str | None = None) -> LLMResult:
         rc = self.config.roles[role]
         agent = agent_id or role
         if ledger is not None:
@@ -86,14 +87,17 @@ class LLM:
         kwargs: dict[str, Any] = {"messages": messages, "max_tokens": rc.max_output_tokens}
         if tools:
             kwargs["tools"] = tools
+        if trace_id:
+            kwargs["metadata"] = {"trace_id": trace_id, "generation_name": agent_id or role}
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
 
         models = [rc.model] + ([rc.fallback] if rc.fallback else [])
         last_err: Exception | None = None
         for i, model in enumerate(models):
+            extra = {"num_ctx": rc.num_ctx} if rc.num_ctx and model.startswith("ollama") else {}
             try:
-                resp = await backend(model=model, **kwargs)
+                resp = await backend(model=model, **kwargs, **extra)
             except Exception as e:  # noqa: BLE001 - provider error / bad key / rate limit -> try fallback
                 last_err = e
                 continue

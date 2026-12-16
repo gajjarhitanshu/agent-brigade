@@ -1,8 +1,9 @@
 """LangGraph flow: intake -> plan -> hire -> dispatch <-> waiter (parallel) -> review -> assemble -> serve."""
 import time
+import uuid
 
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Send
+from langgraph.types import Send, interrupt
 
 from app.engine.manager import (
     ManagerError,
@@ -41,7 +42,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
             "plan", goal=pack.goal, question=rc.question, documents=rc.docs_text,
             max_waiters=min(pack.max_waiters, limits.max_waiters_hard_cap),
             roles="\n".join(f"- {r.id}: {r.prompt} (tools: {', '.join(r.tools) or 'none'})" for r in pack.roles))}]
-        p, res = await ask_json(rc.deps.llm, messages, Plan, ledger=rc.ledger, what="plan",
+        p, res = await ask_json(rc.deps.llm, messages, Plan, ledger=rc.ledger, what="plan", trace_id=rc.trace_id,
                                 validate=lambda x: validate_plan(x, pack, limits))
         await rc.emit(T.PLAN_CREATED, "manager", summary=p.summary, final_task=p.final_task,
                       tasks=[t.model_dump() for t in p.tasks], model=res.model, fell_back=res.fell_back)
@@ -97,6 +98,8 @@ def build_graph(rc: RunCtx, checkpointer=None):
         p, results, retrieved = plan_of(state), state["results"], state.get("retrieved", {})
         answer = results[p.final_task]["output"]
         attempt = state["retries"]
+        if rc.deps.debug_force_bad_answer and attempt == 0:  # DEV ONLY: simulate a hallucinated citation
+            answer += f" [chunk:{uuid.uuid4()}]"
         bogus = sorted(_cited(answer) - set(retrieved))
         if bogus:  # deterministic check: cited chunk ids must have been retrieved
             verdict = Review(passed=False, failed_checks=["every_claim_cited"], retry_tasks=[p.final_task],
@@ -109,7 +112,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
                 "review", question=rc.question, checklist="\n".join(f"- {c}" for c in pack.review_checklist),
                 final_task=p.final_task, answer=answer, others=others,
                 chunk_ids=", ".join(list(retrieved)[:40]) or "(none)")}]
-            verdict, res = await ask_json(rc.deps.llm, msgs, Review, ledger=rc.ledger, what="review")
+            verdict, res = await ask_json(rc.deps.llm, msgs, Review, ledger=rc.ledger, what="review", trace_id=rc.trace_id)
             spend = {"manager": {"prompt": res.usage.prompt, "completion": res.usage.completion, "ms": 0}}
         update = {"spend": spend} if not bogus else {}
         if verdict.passed:
@@ -142,6 +145,19 @@ def build_graph(rc: RunCtx, checkpointer=None):
                                        + f" [chunk:{s['chunk_id']}]" for s in sources) or "(no sources cited)")
         return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources}}
 
+    async def request_approval(state: RunState):
+        await set_status(rc.deps.sessions, rc.run_id, "awaiting_approval")
+        await rc.emit(T.APPROVAL_REQUESTED, "manager", answer=state["final"]["answer"],
+                      sources=state["final"]["sources"], flagged=state["flagged"])
+        return {"approval_requested_at": time.time()}
+
+    async def await_approval(state: RunState):
+        # Nothing before interrupt(): on resume this node re-runs from the top, so it must be idempotent.
+        interrupt({"run_id": str(rc.run_id), "awaiting": "approval"})
+        waited = int((time.time() - state["approval_requested_at"]) * 1000)
+        await rc.emit(T.APPROVAL_GIVEN, "user", approved=True, waited_ms=waited)
+        return {"approval_wait_ms": waited}
+
     async def serve(state: RunState):
         spend, by_agent = state["spend"], {a: r for r, a in state["waiters"].items()}
         rows, total_tokens, total_cost = [], 0, 0.0
@@ -153,7 +169,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
             rows.append({"agent_id": agent, "role": "manager" if agent == "manager" else by_agent[agent],
                          "prompt_tokens": s["prompt"], "completion_tokens": s["completion"],
                          "tokens": tokens, "duration_ms": s["ms"], "cost_usd": round(cost, 6)})
-        bill = {"duration_ms": int((time.time() - state["started_at"]) * 1000), "tokens": total_tokens,
+        bill = {"duration_ms": int((time.time() - state["started_at"]) * 1000) - state.get("approval_wait_ms", 0), "tokens": total_tokens,
                 "cost_usd": round(total_cost, 6), "agents": rows}
         result = {**state["final"], "bill": bill, "flagged": state["flagged"]}
         await set_status(rc.deps.sessions, rc.run_id, "served", result)  # persist before the terminal event
@@ -162,7 +178,8 @@ def build_graph(rc: RunCtx, checkpointer=None):
 
     g = StateGraph(RunState)
     for name, fn in [("intake", intake), ("plan", plan), ("hire", hire), ("dispatch", dispatch),
-                     ("waiter", waiter), ("review", review), ("assemble", assemble), ("serve", serve)]:
+                     ("waiter", waiter), ("review", review), ("assemble", assemble), ("request_approval", request_approval),
+                     ("await_approval", await_approval), ("serve", serve)]:
         g.add_node(name, fn)
     g.add_edge(START, "intake")
     g.add_edge("intake", "plan")
@@ -171,7 +188,9 @@ def build_graph(rc: RunCtx, checkpointer=None):
     g.add_conditional_edges("dispatch", route_dispatch, ["waiter", "review"])
     g.add_edge("waiter", "dispatch")
     g.add_conditional_edges("review", route_review, ["assemble", "dispatch"])
-    g.add_edge("assemble", "serve")
+    g.add_edge("assemble", "request_approval")
+    g.add_edge("request_approval", "await_approval")
+    g.add_edge("await_approval", "serve")
     g.add_edge("serve", END)
     return g.compile(checkpointer=checkpointer)
 

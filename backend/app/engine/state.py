@@ -11,6 +11,7 @@ from app.llm.adapter import LLM, Ledger
 from app.llm.config import ModelsConfig
 from app.packs.schema import Pack
 from app.tools.registry import ToolContext, ToolRegistry
+from app.tracing import tracing_enabled
 
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
@@ -56,6 +57,8 @@ class RunState(TypedDict, total=False):
     review: dict
     flagged: bool
     final: dict
+    approval_requested_at: float
+    approval_wait_ms: int
 
 
 @dataclass
@@ -68,6 +71,8 @@ class Deps:
     packs: dict[str, Pack]
     models: ModelsConfig
     templates_dir: Path
+    checkpointer: Any = None           # LangGraph checkpointer (Postgres in prod, memory in tests)
+    debug_force_bad_answer: bool = False  # dev only: corrupt the first final answer to exercise review
 
 
 @dataclass
@@ -78,6 +83,10 @@ class RunCtx:
     question: str
     docs: list[dict]                   # {id, name, stored}
     ledger: Ledger = field(default_factory=Ledger)
+
+    @property
+    def trace_id(self) -> str | None:
+        return str(self.run_id) if tracing_enabled() else None
 
     @property
     def docs_text(self) -> str:

@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.engine.runs import create_run, get_run
+from app.engine.runs import claim_approval, create_run, get_run
 
 router = APIRouter()
 
@@ -32,6 +32,17 @@ async def create(order: OrderIn, request: Request):
     run = await create_run(deps.sessions, order.pack_id, order.question, [str(d) for d in order.document_ids])
     await request.app.state.queue.enqueue_job("run_order_job", str(run.id), _job_id=str(run.id))
     return {"id": str(run.id), "status": run.status}
+
+
+@router.post("/runs/{run_id}/approve")
+async def approve(run_id: uuid.UUID, request: Request):
+    deps = request.app.state.deps
+    if await get_run(deps.sessions, run_id) is None:
+        raise HTTPException(404, "run not found")
+    if not await claim_approval(deps.sessions, run_id):
+        raise HTTPException(409, "run is not waiting for approval")
+    await request.app.state.queue.enqueue_job("resume_order_job", str(run_id), _job_id=f"{run_id}-resume")
+    return {"id": str(run_id), "status": "approved"}
 
 
 @router.get("/runs/{run_id}")

@@ -15,7 +15,7 @@ from app.engine.manager import (
 )
 from app.engine.runs import set_status
 from app.engine.state import RunCtx, RunState, cited_ids
-from app.engine.waiter import run_task
+from app.engine.waiter import chunk_list, run_task
 from app.events.schema import EventType as T
 
 OTHERS_CHARS = 1500
@@ -44,7 +44,8 @@ def build_graph(rc: RunCtx, checkpointer=None):
         p, res = await ask_json(rc.deps.llm, messages, Plan, ledger=rc.ledger, what="plan", trace_id=rc.trace_id,
                                 validate=lambda x: validate_plan(x, pack, limits))
         await rc.emit(T.PLAN_CREATED, "manager", summary=p.summary, final_task=p.final_task,
-                      tasks=[t.model_dump() for t in p.tasks], model=res.model, fell_back=res.fell_back)
+                      tasks=[t.model_dump() for t in p.tasks], model=res.model, fell_back=res.fell_back,
+                      fallback_reason=res.fallback_reason)
         return {"plan": p.model_dump(),
                 "spend": {"manager": {"prompt": res.usage.prompt, "completion": res.usage.completion, "ms": 0}}}
 
@@ -82,13 +83,14 @@ def build_graph(rc: RunCtx, checkpointer=None):
             "agent_id": state["waiters"][p.task(tid).role],
             "upstream": {d: results[d]["output"] for d in p.task(tid).depends_on},
             "previous": state["previous"].get(tid), "feedback": state["feedback"].get(tid),
-            "attempt": state["retries"],
+            "attempt": state["retries"], "chunks": state.get("retrieved", {}),
         }) for tid in state["ready"]]
 
     async def waiter(inp: dict):
         task = inp["task"]
         out = await run_task(rc, task=task, agent_id=inp["agent_id"], upstream=inp["upstream"],
-                             previous=inp["previous"], feedback=inp["feedback"], attempt=inp["attempt"])
+                             previous=inp["previous"], feedback=inp["feedback"], attempt=inp["attempt"],
+                             chunks=inp["chunks"])
         return {"results": {task["id"]: {"output": out["output"], "agent_id": inp["agent_id"],
                                          "role": task["role"], "attempt": inp["attempt"]}},
                 "retrieved": out["retrieved"], "spend": out["spend"]}
@@ -102,12 +104,14 @@ def build_graph(rc: RunCtx, checkpointer=None):
         cites = cited_ids(answer)
         bogus = [c for c in cites if c not in retrieved]
         reason: str | None = None
+        model_info: dict = {"model": "deterministic-check", "fell_back": False}
         if bogus:  # deterministic check: every [chunk:...] must be an id the knowledge base returned
             reason = ("The answer cites chunk ids that were never retrieved: " + ", ".join(bogus)
-                      + ". Cite only the full chunk_id values returned by the knowledge base search, "
-                        "written as [chunk:<chunk_id>].")
+                      + ". Cite only these valid chunk ids, written as [chunk:<id>] with the full id:\n"
+                      + chunk_list(retrieved))
         elif pack.require_citations and not cites:
-            reason = "The answer has no citations. Cite every claim as [chunk:<chunk_id>] using retrieved chunk ids."
+            reason = ("The answer has no citations. Cite every claim as [chunk:<id>], using these valid ids:\n"
+                      + chunk_list(retrieved))
         if reason:
             verdict = Review(passed=False, failed_checks=["every_claim_cited"], retry_tasks=[p.final_task],
                              reason=reason)
@@ -118,16 +122,18 @@ def build_graph(rc: RunCtx, checkpointer=None):
                 "review", question=rc.question, checklist="\n".join(f"- {c}" for c in pack.review_checklist),
                 final_task=p.final_task, answer=answer, others=others,
                 chunk_ids=", ".join(list(retrieved)[:40]) or "(none)")}]
-            verdict, res = await ask_json(rc.deps.llm, msgs, Review, ledger=rc.ledger, what="review", trace_id=rc.trace_id)
+            verdict, res = await ask_json(rc.deps.llm, msgs, Review, ledger=rc.ledger, what="review",
+                                          trace_id=rc.trace_id)
+            model_info = {"model": res.model, "fell_back": res.fell_back, "fallback_reason": res.fallback_reason}
             spend = {"manager": {"prompt": res.usage.prompt, "completion": res.usage.completion, "ms": 0}}
         update = {} if reason else {"spend": spend}  # deterministic rejections cost no manager tokens
         if verdict.passed:
-            await rc.emit(T.REVIEW_PASSED, "manager", attempt=attempt, checks=pack.review_checklist)
+            await rc.emit(T.REVIEW_PASSED, "manager", attempt=attempt, checks=pack.review_checklist, **model_info)
             return {**update, "review": verdict.model_dump()}
         ids = {t for t in verdict.retry_tasks if t in results} or {p.final_task}
         final = attempt >= limits.max_review_retries
         await rc.emit(T.REVIEW_REJECTED, "manager", attempt=attempt, reason=verdict.reason,
-                      failed_checks=verdict.failed_checks, retry_tasks=sorted(ids), giving_up=final)
+                      failed_checks=verdict.failed_checks, retry_tasks=sorted(ids), giving_up=final, **model_info)
         if final:  # retries exhausted: serve it, but flagged
             return {**update, "review": verdict.model_dump(), "flagged": True}
         redo = p.dependents_closure(ids)

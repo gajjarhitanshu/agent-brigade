@@ -27,14 +27,14 @@ export function summarize(e: RunEvent): string {
   const p = e.payload;
   switch (e.type) {
     case "order.received": return `"${cut(p.question, 100)}" (${(p.documents ?? []).length} documents)`;
-    case "plan.created": return `${p.summary} — ${(p.tasks ?? []).map((t: any) => `${t.id}:${t.role}`).join(", ")}${p.fell_back ? " (manager fell back to local model)" : ""}`; // eslint-disable-line @typescript-eslint/no-explicit-any
+    case "plan.created": return `${p.summary} — ${(p.tasks ?? []).map((t: any) => `${t.id}:${t.role}`).join(", ")}${p.fell_back ? ` (manager fell back to ${p.model}: ${cut(p.fallback_reason, 80)})` : ""}`; // eslint-disable-line @typescript-eslint/no-explicit-any
     case "waiter.hired": return `hired as ${p.role}`;
     case "task.started": return `${p.role}${p.attempt ? ` (retry ${p.attempt})` : ""}: ${cut(p.instruction, 110)}`;
     case "tool.called": return `${p.tool}(${cut(JSON.stringify(p.args), 90)})`;
     case "knowledge.retrieved": return `"${cut(p.query, 60)}" → ${(p.chunks ?? []).length} passages from ${[...new Set((p.chunks ?? []).map((c: any) => c.document))].join(", ")}`; // eslint-disable-line @typescript-eslint/no-explicit-any
     case "task.waiting": return `waiting for ${(p.waiting_on ?? []).join(", ")}`;
     case "task.completed": return `${p.role} done in ${((p.duration_ms ?? 0) / 1000).toFixed(1)}s, ${p.tokens} tokens`;
-    case "review.passed": return `review passed (attempt ${p.attempt})`;
+    case "review.passed": return `review passed (attempt ${p.attempt})${p.fell_back ? ` — judged by fallback ${p.model}` : ""}`;
     case "review.rejected": return `REJECTED${p.giving_up ? " (giving up)" : ""}: ${cut(p.reason)}`;
     case "approval.requested": return "answer ready, waiting for approval";
     case "approval.given": return "approved";

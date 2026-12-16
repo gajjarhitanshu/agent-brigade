@@ -51,6 +51,7 @@ async def test_manager_falls_back_on_error():
     r = await make(b).complete("manager", [{"role": "user", "content": "x"}])
     assert [c[0] for c in b.calls] == ["gemini/x", "ollama_chat/q"]
     assert r.fell_back and r.model == "ollama_chat/q"
+    assert "401 invalid key" in r.fallback_reason
 
 
 async def test_waiter_has_no_fallback_so_error_raises():

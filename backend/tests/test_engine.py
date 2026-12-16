@@ -42,6 +42,8 @@ class ScriptedLLM:
         self.review_calls = 0
         self.writer_calls = 0
         self.models_used: list[str] = []
+        self.writer_users: list[str] = []
+        self.researcher_skips_tool_once = False
 
     async def __call__(self, model, messages, max_tokens=None, tools=None, response_format=None, **kw):
         self.models_used.append(model)
@@ -66,12 +68,16 @@ class ScriptedLLM:
                 return reply(tool=("pdf_parse", {"file": stored}))
             return reply("Facts: revenue was 40 million dollars.")
         if role == "researcher":
+            nudged = any("must use your tools" in str(m.get("content")) for m in messages)
+            if not tool_msgs and self.researcher_skips_tool_once and not nudged:
+                return reply("From memory: revenue was 40 million [chunk:1]")
             if not tool_msgs:
                 return reply(tool=("kb_search", {"query": "revenue"}))
             chunk = json.loads(tool_msgs[-1]["content"])["result"][0]["chunk_id"]
             return reply(f"Evidence: revenue grew to 40 million [chunk:{chunk}]")
         if role == "writer":
             self.writer_calls += 1
+            self.writer_users.append(user)
             real = re.search(UUID, user).group(0)
             has_feedback = "Reviewer feedback" in user
             first = not has_feedback
@@ -305,3 +311,44 @@ def test_validate_citation_rule(pack):
         validate_plan(mk(("a", "reader", []), ("b", "writer", ["a"])), pack, Limits())
     ok = validate_plan(mk(("a", "researcher", []), ("b", "writer", ["a"])), pack, Limits())
     assert ok.final_task == "b"
+
+
+def test_prompts_contain_no_example_ids_the_model_could_copy():
+    """A real run once produced the literal '[chunk:3f2a9c1e-...]' copied from an example in the prompt."""
+    from app.engine.manager import PROMPTS
+    for f in PROMPTS.glob("*.md"):
+        assert not re.search(r"[0-9a-f]{8}-", f.read_text()), f.name
+
+
+async def test_review_events_record_which_model_judged(env):
+    env.fake.fail_models = {"g"}
+    _, events, _ = await env.go()
+    passed = next(e for e in events if e.type == T.REVIEW_PASSED)
+    assert passed.payload["fell_back"] is True and passed.payload["model"] == "l"
+
+
+async def test_writer_is_told_exactly_which_chunk_ids_are_valid(env):
+    env.fake.writer_cites = "numeric_first"
+    _, events, _ = await env.go()
+    retrieved = next(e for e in events if e.type == T.KNOWLEDGE_RETRIEVED).payload["chunks"]
+    valid = retrieved[0]["chunk_id"]
+    first, retry = env.fake.writer_users[0], env.fake.writer_users[1]
+    assert "ONLY valid citations" in first and valid in first and "report.pdf" in first
+    rej = next(e for e in events if e.type == T.REVIEW_REJECTED)
+    assert valid in rej.payload["reason"]          # the rejection itself lists the valid ids
+    assert valid in retry and "Reviewer feedback" in retry
+
+
+async def test_waiter_that_skips_its_tools_is_nudged_once(env):
+    env.fake.researcher_skips_tool_once = True
+    _, events, run = await env.go()
+    called = [e for e in events if e.type == T.TOOL_CALLED and e.task_id == "t2"]
+    assert called and called[0].payload["tool"] == "kb_search"   # it searched after the nudge
+    assert run.status == "served" and not run.result["flagged"]
+
+
+async def test_fallback_reason_is_recorded(env):
+    env.fake.fail_models = {"g"}
+    _, events, _ = await env.go()
+    plan_ev = next(e for e in events if e.type == T.PLAN_CREATED)
+    assert "401 invalid api key" in plan_ev.payload["fallback_reason"]

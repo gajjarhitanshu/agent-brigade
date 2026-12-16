@@ -32,6 +32,7 @@ class LLMResult:
     usage: Usage
     model: str
     fell_back: bool = False
+    fallback_reason: str | None = None  # why the primary model was skipped (e.g. 429 quota)
 
 
 @dataclass
@@ -53,12 +54,18 @@ class Ledger:
 
 def _default_backend() -> Backend:
     import litellm
+    litellm.suppress_debug_info = True  # no 'Give Feedback' banners on every handled provider error
     return litellm.acompletion
 
 
 def _default_embed_backend() -> Backend:
     import litellm
     return litellm.aembedding
+
+
+def _short(e: Exception) -> str:
+    msg = " ".join(str(e).split())
+    return msg[:160] + ("…" if len(msg) > 160 else "")
 
 
 def _estimate(text: str) -> int:
@@ -107,6 +114,8 @@ class LLM:
                 last_err = e
                 continue
             result = self._parse(resp, model, messages, fell_back=i > 0)
+            if i > 0 and last_err is not None:
+                result.fallback_reason = _short(last_err)
             if ledger is not None:
                 ledger.add(agent, model, result.usage)
             return result

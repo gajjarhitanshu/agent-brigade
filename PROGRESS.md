@@ -19,3 +19,8 @@ Next: step 2 — event schema, store, Redis publisher, SSE endpoint + tests.
 ## 2026-12-17 — Phase 1, step 2
 Done: event schema (14 types, terminal = order.served/run.failed), `EventBus` (Postgres store with per-run row lock for strictly increasing seq, Redis publish after commit), replay-then-live stream with dedupe and gap fill, `GET /runs/{id}/events?after=` SSE route. 7 tests pass (separate `agents_test` DB, fakeredis).
 Next: step 3 — LLM adapter (role→model, fallback, token counting) with fake LLM tests.
+
+## 2026-12-17 — Phase 1, step 3
+Done: `config/models.yaml` + env-expanding loader; `LLM` adapter (role→model, manager Gemini→qwen3 fallback on any provider error, `<think>` stripping, tool-call parsing, per-agent `Ledger`, agent token budget + run cap enforcement via `BudgetExceeded`, usage estimate when provider omits it, embeddings). Backend is injectable; 11 new fake-LLM tests, 18 total pass.
+Note: waiter role has no fallback (a failing local model fails the task). Cost is 0 unless `price_per_1m_tokens` is set per role.
+Next: step 4 — pack schema, loader, validator, demo pack + tests.

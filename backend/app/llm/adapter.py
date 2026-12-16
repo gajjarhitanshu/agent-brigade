@@ -1,0 +1,126 @@
+"""LLM adapter: role -> model, fallback, token accounting. The backend is injectable (fake in tests)."""
+import re
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.llm.config import ModelsConfig
+
+Backend = Callable[..., Awaitable[Any]]
+THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+@dataclass
+class Usage:
+    prompt: int = 0
+    completion: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.prompt + self.completion
+
+
+@dataclass
+class LLMResult:
+    content: str
+    tool_calls: list[dict]
+    usage: Usage
+    model: str
+    fell_back: bool = False
+
+
+@dataclass
+class Ledger:
+    """Token usage for one run, per agent and in total."""
+    by_agent: dict[str, Usage] = field(default_factory=lambda: defaultdict(Usage))
+    by_model: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+    def add(self, agent_id: str, model: str, u: Usage) -> None:
+        a = self.by_agent[agent_id]
+        a.prompt += u.prompt
+        a.completion += u.completion
+        self.by_model[model] += u.total
+
+    @property
+    def total(self) -> int:
+        return sum(u.total for u in self.by_agent.values())
+
+
+def _default_backend() -> Backend:
+    import litellm
+    return litellm.acompletion
+
+
+def _default_embed_backend() -> Backend:
+    import litellm
+    return litellm.aembedding
+
+
+def _estimate(text: str) -> int:
+    return max(1, len(text) // 4)
+
+
+class LLM:
+    def __init__(self, config: ModelsConfig, backend: Backend | None = None,
+                 embed_backend: Backend | None = None):
+        self.config = config
+        self._backend = backend
+        self._embed_backend = embed_backend
+
+    async def complete(self, role: str, messages: list[dict], *, ledger: Ledger | None = None,
+                       agent_id: str | None = None, token_budget: int | None = None,
+                       tools: list[dict] | None = None, json_mode: bool = False) -> LLMResult:
+        rc = self.config.roles[role]
+        agent = agent_id or role
+        if ledger is not None:
+            if ledger.total >= self.config.limits.run_token_cap:
+                raise BudgetExceeded("run token cap reached")
+            if token_budget is not None and ledger.by_agent[agent].total >= token_budget:
+                raise BudgetExceeded(f"{agent} exceeded its token budget of {token_budget}")
+        backend = self._backend or _default_backend()
+        kwargs: dict[str, Any] = {"messages": messages, "max_tokens": rc.max_output_tokens}
+        if tools:
+            kwargs["tools"] = tools
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+
+        models = [rc.model] + ([rc.fallback] if rc.fallback else [])
+        last_err: Exception | None = None
+        for i, model in enumerate(models):
+            try:
+                resp = await backend(model=model, **kwargs)
+            except Exception as e:  # noqa: BLE001 - provider error / bad key / rate limit -> try fallback
+                last_err = e
+                continue
+            result = self._parse(resp, model, messages, fell_back=i > 0)
+            if ledger is not None:
+                ledger.add(agent, model, result.usage)
+            return result
+        raise RuntimeError(f"all models failed for role '{role}': {last_err}") from last_err
+
+    @staticmethod
+    def _parse(resp: Any, model: str, messages: list[dict], fell_back: bool) -> LLMResult:
+        msg = resp.choices[0].message
+        content = THINK.sub("", msg.content or "").strip()
+        calls = [{"id": getattr(t, "id", None), "name": t.function.name, "arguments": t.function.arguments}
+                 for t in (getattr(msg, "tool_calls", None) or [])]
+        u = getattr(resp, "usage", None)
+        if u and getattr(u, "prompt_tokens", None) is not None:
+            usage = Usage(u.prompt_tokens, u.completion_tokens or 0)
+        else:  # provider gave no usage: estimate
+            usage = Usage(_estimate(" ".join(str(m.get("content", "")) for m in messages)), _estimate(content))
+        return LLMResult(content, calls, usage, model, fell_back)
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        backend = self._embed_backend or _default_embed_backend()
+        model = self.config.embeddings["model"]
+        resp = await backend(model=f"ollama/{model}", input=texts)
+        return [d["embedding"] for d in resp.data]
+
+    def cost(self, role: str, tokens: int) -> float:
+        return tokens / 1_000_000 * self.config.roles[role].price_per_1m_tokens

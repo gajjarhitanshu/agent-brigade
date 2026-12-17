@@ -87,7 +87,7 @@ def mark_unverified(answer: str, problems: list[QuoteProblem]) -> str:
     """Used when the answer must be served although a quote failed: nobody may mistake it for a real quotation."""
     for p in sorted(problems, key=lambda p: p.start, reverse=True):
         if p.start >= 0:
-            answer = answer[:p.start] + f"⚠ [UNVERIFIED QUOTE, NOT FOUND IN THE CITED CLAUSE: {p.quote}]" + answer[p.end:]
+            answer = answer[:p.start] + f"[UNVERIFIED QUOTE, NOT FOUND IN THE CITED CLAUSE: {p.quote}]" + answer[p.end:]
     return answer
 
 

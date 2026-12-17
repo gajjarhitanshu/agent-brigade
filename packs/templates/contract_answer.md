@@ -4,4 +4,4 @@
 {{ sources }}
 
 ---
-This is an automated summary, not legal advice.
+{{ disclaimer }}

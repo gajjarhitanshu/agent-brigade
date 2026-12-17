@@ -64,6 +64,7 @@ review_checklist:
   - says_what_is_not_in_the_documents
   - risks_and_gaps_flagged
 output_template: contract_answer.md
+disclaimer: This is an automated summary, not legal advice.
 require_citations: true
 verify_quotes: true
 allow_not_found: true

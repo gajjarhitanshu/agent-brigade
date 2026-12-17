@@ -7,7 +7,9 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import { AuthGate, LogoutButton } from "@/components/AuthGate";
 import { ApiError, EVENT_TYPES, TERMINAL, approveRun, eventsUrl, getMe, getRun, type RunEvent } from "@/lib/api";
 import { agentColor } from "@/lib/timeline";
+import type { Source } from "@/lib/citations";
 import { AgentPanel } from "@/components/AgentPanel";
+import { Answer } from "@/components/Answer";
 import type { SceneControls, SceneStatus } from "@/components/SceneCanvas";
 import { Timeline } from "@/components/Timeline";
 import { initialWorld } from "@/scene/world";
@@ -28,7 +30,7 @@ const SceneCanvas = dynamic(() => import("@/components/SceneCanvas"), {
 
 type Bill = { duration_ms: number; tokens: number; cost_usd: number;
   agents: { agent_id: string; role: string; tokens: number; duration_ms: number; cost_usd: number }[] };
-type Source = { chunk_id: string; document: string; page: number | null };
+type Payload = { raw_answer: string; flagged: boolean; sources: Source[]; bill: Bill; disclaimer?: string; unverified_quotes?: number };
 
 // useParams() reads runtime URL data, so it must sit under a Suspense boundary (Next.js requirement).
 export default function RunPage() {
@@ -138,28 +140,16 @@ function RunView() {
         </aside>
       </div>
 
-      {served && <Result payload={served.payload as { answer: string; flagged: boolean; sources: Source[]; bill: Bill }} />}
+      {served && <Result runId={id} payload={served.payload as unknown as Payload} />}
     </main>
   );
 }
 
-function Result({ payload }: { payload: { answer: string; flagged: boolean; sources: Source[]; bill: Bill } }) {
-  const { answer, flagged, sources, bill } = payload;
+function Result({ runId, payload }: { runId: string; payload: Payload }) {
+  const { raw_answer, flagged, sources, bill, disclaimer, unverified_quotes } = payload;
   return (
     <>
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-500">{t.answer}</h2>
-        {flagged && <p role="alert" className="mb-2 rounded border border-amber-400 p-2 text-sm">{t.flagged}</p>}
-        <pre data-testid="answer" className="whitespace-pre-wrap rounded border border-zinc-200 p-4 font-sans text-sm dark:border-zinc-800">{answer}</pre>
-        <h3 className="mb-1 mt-4 text-sm font-semibold">{t.sources}</h3>
-        {sources.length === 0 ? <p className="text-sm text-zinc-500">{t.noSources}</p> : (
-          <ul className="list-disc pl-5 text-sm">
-            {sources.map((s) => (
-              <li key={s.chunk_id}>{s.document}{s.page ? `, ${t.page} ${s.page}` : ""} <code className="text-xs text-zinc-500">{s.chunk_id}</code></li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Answer runId={runId} raw={raw_answer} sources={sources} flagged={flagged} unverified={unverified_quotes ?? 0} disclaimer={disclaimer} />
       <section>
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-500">{t.bill}</h2>
         <table className="w-full text-sm" data-testid="bill">

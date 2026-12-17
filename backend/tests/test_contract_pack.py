@@ -35,10 +35,11 @@ def test_pack_loads_and_has_the_safeguards_switched_on():
     assert {"quotes_are_verbatim", "says_what_is_not_in_the_documents"} <= set(p.review_checklist)
 
 
-def test_template_ends_with_the_agreed_disclaimer_sentence():
+def test_the_agreed_disclaimer_is_the_pack_field_and_the_template_ends_with_it():
+    p = load_pack(ROOT / "packs" / "contract_qa.yaml", models=load_models_config(env=ENV))
+    assert p.disclaimer == "This is an automated summary, not legal advice."
     t = (ROOT / "packs" / "templates" / "contract_answer.md").read_text()
-    assert t.rstrip().endswith("This is an automated summary, not legal advice.")
-    assert "{{ answer }}" in t and "{{ sources }}" in t
+    assert t.rstrip().endswith("{{ disclaimer }}") and "{{ answer }}" in t and "{{ sources }}" in t
 
 
 def test_writer_prompt_forbids_unverified_quotation_marks_and_legal_advice():

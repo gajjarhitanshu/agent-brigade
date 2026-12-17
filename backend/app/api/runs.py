@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.engine.runs import claim_approval, create_run, get_run
+from app.export import build_markdown, build_pdf, filename
 
 router = APIRouter()
 
@@ -52,3 +53,26 @@ async def get(run_id: uuid.UUID, request: Request):
         raise HTTPException(404, "run not found")
     return {"id": str(run.id), "status": run.status, "pack_id": run.pack_id, "question": run.question,
             "result": run.result}
+
+
+@router.get("/runs/{run_id}/export.{ext}")
+async def export(run_id: uuid.UUID, ext: str, request: Request):
+    """Download the finished answer. Only served runs have something to export."""
+    if ext not in ("md", "pdf"):
+        raise HTTPException(404, "export formats: md, pdf")
+    deps = request.app.state.deps
+    run = await get_run(deps.sessions, run_id)
+    if run is None:
+        raise HTTPException(404, "run not found")
+    if run.status != "served" or not run.result:
+        raise HTTPException(409, f"run is '{run.status}'; only served runs can be exported")
+    pack = deps.packs.get(run.pack_id)
+    if pack is None:
+        raise HTTPException(404, f"pack '{run.pack_id}' not found")
+    text = build_markdown(run, pack, await deps.bus.list_after(run_id))
+    if ext == "md":
+        body, media = text.encode(), "text/markdown; charset=utf-8"
+    else:
+        body, media = build_pdf(text, footer=pack.disclaimer), "application/pdf"
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{filename(run, pack, ext)}"', "Cache-Control": "no-store"})

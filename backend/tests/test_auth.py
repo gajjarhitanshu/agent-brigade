@@ -60,7 +60,7 @@ def discover_routes():
     def walk(routes):
         for r in routes:
             if isinstance(r, APIRoute):
-                found.extend((m, r.path.replace("{run_id}", FAKE_UUID)) for m in r.methods)
+                found.extend((m, r.path.replace("{run_id}", FAKE_UUID).replace("{ext}", "md")) for m in r.methods)
             elif hasattr(r, "original_router"):
                 walk(r.original_router.routes)
     walk(real_app.routes)
@@ -71,6 +71,7 @@ def test_route_discovery_actually_finds_the_routes_we_know_exist():
     """Guards the next test against passing vacuously (it once did, when FastAPI wrapped included routers)."""
     known = {("GET", "/health"), ("GET", f"/runs/{FAKE_UUID}/events"), ("POST", f"/runs/{FAKE_UUID}/approve"),
              ("POST", "/runs"), ("GET", "/packs"), ("POST", "/documents"), ("GET", "/documents"), ("GET", "/auth/me"),
+             ("GET", f"/runs/{FAKE_UUID}/export.md"),
              ("POST", "/auth/login"), ("GET", f"/runs/{FAKE_UUID}")}
     assert known <= set(discover_routes())
 

@@ -168,7 +168,9 @@ def build_graph(rc: RunCtx, checkpointer=None):
             "{{ sources }}", "\n".join(f"- {s['document']}" + (f", {s['heading']}" if s.get("heading") else "")
                                        + (f", page {s['page']}" if s["page"] else "")
                                        + f" [chunk:{s['chunk_id']}]" for s in sources) or "(no sources cited)")
-        return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources, "unverified_quotes": len(unverified)},
+        rendered = rendered.replace("{{ disclaimer }}", pack.disclaimer)
+        return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources, "unverified_quotes": len(unverified),
+                          "disclaimer": pack.disclaimer},
                 **({"flagged": True} if unverified else {})}
 
     async def request_approval(state: RunState):

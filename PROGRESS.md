@@ -139,3 +139,10 @@ Done: `packs/contract_qa.yaml` (clause_finder, analyst [kb_search + calculator +
 Real flowing PDFs exposed three clause-detector bugs my hand-made PDFs hid (PDF ligatures `ﬁ`; heading glued to its first clause in one text block; `1.1 "Services" means…` not recognised as a clause) — all fixed with regression tests. My grader also once gave credit for a section HEADING saying "Not found in the documents" — fixed (body text only).
 Tests: 250 backend.
 Next: quick real-model trial, then step 7 (export).
+
+## 2026-12-17 — Phase 3, step 7: export (Markdown + PDF) and answer display
+Done: `app/export.py` (pure functions of run + pack + events): Markdown with header (question, date, run id, status, models — "all on this computer" only when every model is Ollama), the answer with `[chunk:id]` -> `[n]` numbers matching a sources table (document, clause, page, chunk id), review history, bill, and the pack `disclaimer` at top and end. PDF via PyMuPDF Story (no new heavy dependency; `markdown` added for conversion): A4, tables, blockquotes, red UNVERIFIED markers, footer with disclaimer + "page i of n". Model output is untrusted: `<` is escaped before rendering (tested with `<img src=file://…>`/`<script>`/links; none become tags or links). `GET /runs/{id}/export.md|pdf`: attachment, `no-store`, 409 unless served, behind login. `disclaimer` is now a pack field used by the template and exports (contract_qa: "This is an automated summary, not legal advice."). The UNVERIFIED marker is plain text (no emoji glyph that PDF fonts lack).
+Web: answer rendered as Markdown (react-markdown, which never renders raw HTML), numbered citations, numbered sources list with clause/page, disclaimer, download buttons, red banner when quotes are unverified.
+Checked in a browser with a real served contract run: Markdown renders, sources show `northwind_msa.pdf, §6.1 Termination, page 2`, both downloads return 200 with correct types with the session and 401 without. Looked at a rendered PDF page.
+Tests: 263 backend, 64 web.
+Next: step 8 — full contract eval on local models.

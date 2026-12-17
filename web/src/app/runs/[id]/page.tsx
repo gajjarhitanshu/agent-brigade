@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { API, EVENT_TYPES, TERMINAL, approveRun, getRun, type RunEvent } from "@/lib/api";
+import { AuthGate, LogoutButton } from "@/components/AuthGate";
+import { ApiError, EVENT_TYPES, TERMINAL, approveRun, eventsUrl, getMe, getRun, type RunEvent } from "@/lib/api";
 import { agentColor } from "@/lib/timeline";
 import { AgentPanel } from "@/components/AgentPanel";
 import type { SceneControls, SceneStatus } from "@/components/SceneCanvas";
@@ -33,13 +34,14 @@ type Source = { chunk_id: string; document: string; page: number | null };
 export default function RunPage() {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-zinc-500">{t.waitingForEvents}</p>}>
-      <RunView />
+      <AuthGate><RunView /></AuthGate>
     </Suspense>
   );
 }
 
 function RunView() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [lost, setLost] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -57,7 +59,7 @@ function RunView() {
 
   // Replay + live. On reconnect the server replays everything; we de-duplicate by seq.
   useEffect(() => {
-    const es = new EventSource(`${API}/runs/${id}/events`);
+    const es = new EventSource(eventsUrl(id), { withCredentials: true });
     const onEvent = (m: MessageEvent) => {
       const ev: RunEvent = JSON.parse(m.data);
       setLost(false);
@@ -65,9 +67,13 @@ function RunView() {
       if (TERMINAL.has(ev.type)) es.close();
     };
     EVENT_TYPES.forEach((type) => es.addEventListener(type, onEvent as EventListener));
-    es.onerror = () => setLost(true);
+    es.onerror = () => {
+      setLost(true);
+      // an expired session also ends in an error event; check, and go to the login page if that is why
+      getMe().catch((e) => { if (e instanceof ApiError && e.status === 401) router.replace(`/login?next=${encodeURIComponent(`/runs/${id}`)}`); });
+    };
     return () => es.close();
-  }, [id]);
+  }, [id, router]);
 
   const pendingApproval = useMemo(() => {
     const req = events.findLast((e) => e.type === "approval.requested");
@@ -87,7 +93,7 @@ function RunView() {
   return (
     <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
       <header>
-        <Link href="/" className="text-sm text-zinc-500 underline">{t.newOrderLink}</Link>
+        <div className="flex justify-between"><Link href="/" className="text-sm text-zinc-500 underline">{t.newOrderLink}</Link><LogoutButton /></div>
         <h1 className="mt-2 text-xl font-semibold">{t.order}</h1>
         {question && <p className="text-sm text-zinc-600 dark:text-zinc-400">{question}</p>}
         <p className="mt-1 text-sm"><span className="text-zinc-500">{t.status}: </span><strong data-testid="status">{status}</strong></p>

@@ -20,30 +20,43 @@ export const EVENT_TYPES = [
 
 export const TERMINAL = new Set(["order.served", "run.failed"]);
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 async function ok(r: Response) {
   if (!r.ok) {
     let detail = r.statusText;
     try { detail = (await r.json()).detail ?? detail; } catch {}
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new ApiError(typeof detail === "string" ? detail : JSON.stringify(detail), r.status);
   }
   return r.json();
 }
 
-export const getPacks = (): Promise<Pack[]> => fetch(`${API}/packs`).then(ok);
-export const getRun = (id: string) => fetch(`${API}/runs/${id}`).then(ok);
-export const approveRun = (id: string) => fetch(`${API}/runs/${id}/approve`, { method: "POST" }).then(ok);
+/** Every API call sends the session cookie and the header that marks it as coming from our own page (CSRF defence). */
+const call = (path: string, init: RequestInit = {}) =>
+  fetch(`${API}${path}`, { ...init, credentials: "include", headers: { "X-Requested-With": "web", ...init.headers } }).then(ok);
+
+export const getMe = () => call("/auth/me");
+export const login = (password: string) =>
+  call("/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+export const logout = () => call("/auth/logout", { method: "POST" });
+export const getPacks = (): Promise<Pack[]> => call("/packs");
+export const getRun = (id: string) => call(`/runs/${id}`);
+export const approveRun = (id: string) => call(`/runs/${id}/approve`, { method: "POST" });
+export const eventsUrl = (id: string) => `${API}/runs/${id}/events`;
 
 export async function placeOrder(packId: string, question: string, files: File[]): Promise<string> {
   const ids: string[] = [];
   for (const f of files) {
     const body = new FormData();
     body.append("file", f);
-    ids.push((await fetch(`${API}/documents`, { method: "POST", body }).then(ok)).id);
+    ids.push((await call("/documents", { method: "POST", body })).id);
   }
-  const run = await fetch(`${API}/runs`, {
+  const run = await call("/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pack_id: packId, question, document_ids: ids }),
-  }).then(ok);
+  });
   return run.id;
 }

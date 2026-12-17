@@ -108,3 +108,11 @@ Done: `config/models.yaml` manager is local `qwen3:8b` with no fallback (no host
 **Proof:** API + worker started behind a dead proxy (`HTTPS_PROXY=http://127.0.0.1:9`), real order served end to end (plan, 3 waiters, review, approval); 125 samples saw only `127.0.0.1:11434` (Ollama), `[::1]:5432` (Postgres), `[::1]:6379` (Redis). Plan and review were produced by the local model. Limit: this watches our two processes, not Ollama's own behaviour, and a sampled check can miss a very short connection; it is strong evidence, not a mathematical proof.
 Tests: 118 backend pass.
 Next: step 2 — single-owner auth.
+
+## 2026-12-17 — Phase 3, step 2: single-owner auth
+Done: `app/auth.py` (scrypt password hash, HMAC-signed 7-day session cookie, `require_owner` dependency, CSRF header check, `.env` writer, `python -m app.auth set-password` CLI), `/auth/login|logout|me`, lockout (5 failures -> 60 s, Redis), every router except `/health` + `/auth/*` protected (including the SSE stream, approve, documents), API docs/schema not published, web `/login` page + `AuthGate` + logout + credentialed fetch/EventSource + redirect on an expired session, safe `next` redirect (same-site paths only).
+Hardening found while planning: `docker-compose.yml` published Postgres (password `agents`) and Redis (no password) on ALL interfaces; now `127.0.0.1` only (containers recreated, data intact), Next.js dev/start bound to `127.0.0.1`, uploads folder created `0700`.
+Verified: 20 auth tests; a black-box sweep calls every discovered route unauthenticated and needs 401. **Mutation check caught my first version of that test passing vacuously** (FastAPI wraps included routers in `_IncludedRouter`, so it only ever saw `/health`) — replaced and re-mutated. Browser: logged-out redirect keeps the destination, wrong password message, login returns to the requested page, session cookie invisible to page scripts, logout -> `/login` and 401 on `/auth/me` and on the SSE stream. Real Redis: 5 wrong passwords then the right one -> 429 `Retry-After: 60`; missing CSRF header -> 403.
+Tested with a THROWAWAY password set only in the API process environment; your `.env` has no `OWNER_PASSWORD_HASH` yet, so **you must run `uv run python -m app.auth set-password` before you can log in**.
+Tests: 138 backend, 58 web.
+Next: step 3 — clause-aware chunking + DOCX ingestion.

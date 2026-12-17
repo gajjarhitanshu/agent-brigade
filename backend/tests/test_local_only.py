@@ -26,5 +26,5 @@ def test_no_hosted_provider_is_mentioned_in_the_shipped_config():
 
 def test_cloud_tracing_is_off_in_the_example_env():
     ex = (ROOT / ".env.example").read_text()
-    assert not re.search(r"^ALLOW_CLOUD_TRACING=", ex, re.M)      # only ever mentioned in a comment
-    assert not re.search(r"^LANGFUSE_(PUBLIC|SECRET)_KEY=.+", ex, re.M)
+    assert not re.search(r"^ALLOW_CLOUD_TRACING=", ex, re.MULTILINE)      # only ever mentioned in a comment
+    assert not re.search(r"^LANGFUSE_(PUBLIC|SECRET)_KEY=.+", ex, re.MULTILINE)

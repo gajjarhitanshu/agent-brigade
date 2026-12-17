@@ -69,7 +69,7 @@ class KnowledgeBase:
         if any(len(v) != EMBED_DIM for v in vectors):
             raise IngestError(f"embedding model must return {EMBED_DIM} dimensions")
         ext = Path(filename).suffix.lower()
-        self.upload_dir.mkdir(parents=True, exist_ok=True)
+        self.upload_dir.mkdir(parents=True, exist_ok=True, mode=0o700)  # private documents: owner-only folder
         (self.upload_dir / f"{file_hash}{ext}").write_bytes(data)  # name pdf_parse can open
         doc = Document(name=filename, file_hash=file_hash, mime=MIME[ext])
         async with self.sessions() as s, s.begin():

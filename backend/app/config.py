@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://agents:agents@localhost:5432/agents"
     redis_url: str = "redis://localhost:6379/0"
     web_origin: str = "http://localhost:3000"
+    owner_password_hash: str = ""   # set with: uv run python -m app.auth set-password
+    session_secret: str = ""
+    cookie_secure: bool = False     # True when served over HTTPS
 
 
 settings = Settings()

@@ -2,10 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AuthGate, LogoutButton } from "@/components/AuthGate";
 import { getPacks, placeOrder, type Pack } from "@/lib/api";
 import { t } from "@/i18n";
 
 export default function Home() {
+  return <AuthGate><NewOrder /></AuthGate>;
+}
+
+function NewOrder() {
   const router = useRouter();
   const [packs, setPacks] = useState<Pack[] | null>(null);
   const [packId, setPackId] = useState("");
@@ -36,7 +41,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto w-full max-w-2xl p-6">
-      <h1 className="mb-1 text-2xl font-semibold">{t.appName}</h1>
+      <div className="flex items-baseline justify-between"><h1 className="mb-1 text-2xl font-semibold">{t.appName}</h1><LogoutButton /></div>
       <p className="mb-6 text-sm text-zinc-500">{t.newOrder}</p>
       <form onSubmit={submit} className="space-y-5">
         <label className="block">

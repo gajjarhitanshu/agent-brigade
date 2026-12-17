@@ -16,6 +16,15 @@ Copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` and `GEMINI_MODEL` (n
 
 ## Run it
 
+First time only: choose the owner password (prompted, never shown; stored hashed in `.env`).
+
+```bash
+cd backend && uv run python -m app.auth set-password
+```
+
+Until that is done every API route answers 401 and the login page says auth is not set up. Everything listens on
+`127.0.0.1` only (API, web, Postgres, Redis, Ollama).
+
 ```bash
 docker compose up -d                                   # Postgres (pgvector) + Redis
 cd backend && uv sync && uv run alembic upgrade head   # first time only

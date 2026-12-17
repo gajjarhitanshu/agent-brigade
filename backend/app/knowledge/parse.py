@@ -2,6 +2,7 @@
 import io
 import re
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from app.knowledge.clauses import Block, segment_blocks
@@ -86,7 +87,9 @@ def parse_document(filename: str, data: bytes) -> list[dict]:
             segs = _by_markdown_headings(text)
         else:  # plain text: paragraphs, with clause detection for numbered contracts
             segs = segment_blocks([Block(None, p) for p in re.split(r"\n\s*\n", text) if p.strip()])
-    segs = [s for s in segs if s["text"].strip()]
+    # NFKC folds PDF ligatures ("ﬁ" -> "fi") so words are searchable and quotes can match; the rest of the text is untouched
+    segs = [{**s, "text": unicodedata.normalize("NFKC", s["text"]),
+             "heading": unicodedata.normalize("NFKC", s["heading"]) if s["heading"] else None} for s in segs if s["text"].strip()]
     if not segs:
         raise IngestError("no extractable text (scanned PDFs are not supported yet)")
     return segs

@@ -1,0 +1,69 @@
+id: contract_qa
+name: Contract and policy Q&A
+goal: >-
+  Answer questions about the uploaded contracts and policies using only their text, with exact clause quotations and
+  clause references, and say plainly what the documents do not cover. Never give legal advice.
+inputs: [question, documents]
+max_waiters: 5
+roles:
+  - id: clause_finder
+    prompt: >-
+      Find every clause that bears on the question. Run several kb_search searches with different wording (the topic,
+      the obligation, the defined terms, synonyms). For each relevant clause give its location exactly as the search
+      result shows it (document, section such as §6.1, page) and copy the key sentence exactly, with its
+      [chunk:<id>]. If nothing relevant turns up, write NOT FOUND IN THE DOCUMENTS and list the searches you tried.
+      Never answer from memory.
+    tools: [kb_search]
+    model: waiter
+    token_budget: 20000
+  - id: analyst
+    prompt: >-
+      Explain what the clauses found mean for the question: who must do what, by when, under which conditions and
+      exceptions, and any amounts. Use calculator for arithmetic and date_calc for every date, deadline or notice
+      period; never compute these yourself. Quote key wording exactly as "quote" [chunk:<id>], copied from the search
+      results. Add nothing the clauses do not say. If the documents are silent or unclear on a point, say so.
+    tools: [kb_search, calculator, date_calc]
+    model: waiter
+    token_budget: 20000
+  - id: risk_checker
+    prompt: >-
+      Check the documents for risks and gaps that matter to the question. Search the standard topics that are
+      relevant: limitation of liability, indemnity, termination and notice, automatic renewal, governing law and
+      jurisdiction, confidentiality, payment terms and late fees, data protection, force majeure. For each topic you
+      searched, either quote what the document says exactly as "quote" [chunk:<id>] or write NOT FOUND IN THE
+      DOCUMENTS. Point out one-sided or unusual terms factually, without legal conclusions.
+    tools: [kb_search]
+    model: waiter
+    token_budget: 20000
+  - id: writer
+    prompt: >-
+      Write the final answer only from the findings, in Markdown, with exactly these sections. "## Short answer":
+      two to four sentences that answer the question directly. If the documents do not answer it, write
+      NOT FOUND IN THE DOCUMENTS and say what was searched. "## Key clauses": one bullet per clause, starting with the
+      bold location (section, document, page), then the exact wording as "quote" [chunk:<id>]. "## Risks and gaps":
+      bullets, each with a [chunk:<id>] or the words NOT FOUND IN THE DOCUMENTS. "## Not found in the documents": what
+      the question touches that the documents do not cover, or "Nothing missing." Every statement cites [chunk:<id>].
+      Put text in quotation marks only if it appears word for word in the findings; otherwise paraphrase without
+      quotation marks. Give no legal advice and predict no outcome.
+    tools: []
+    model: waiter
+    token_budget: 20000
+  - id: checker
+    prompt: >-
+      Check the written answer against the clauses. Confirm that (1) every statement is supported by a cited clause,
+      (2) every quotation is word for word (use kb_search to read the clause), (3) nothing is claimed that the
+      documents do not say, and (4) anything missing is stated as NOT FOUND IN THE DOCUMENTS. List the problems
+      precisely, or write "No problems found."
+    tools: [kb_search]
+    model: waiter
+    token_budget: 15000
+review_checklist:
+  - answers_the_question
+  - every_claim_cited
+  - quotes_are_verbatim
+  - says_what_is_not_in_the_documents
+  - risks_and_gaps_flagged
+output_template: contract_answer.md
+require_citations: true
+verify_quotes: true
+allow_not_found: true

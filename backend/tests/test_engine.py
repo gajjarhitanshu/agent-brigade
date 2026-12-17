@@ -84,6 +84,8 @@ class ScriptedLLM:
             first = not has_feedback
             if self.writer_cites == "none_first" and first:
                 return reply("Revenue was 40 million dollars.")
+            if self.writer_cites == "not_found":
+                return reply("## Short answer\nNOT FOUND IN THE DOCUMENTS. Searched for: revenue, income.")
             if self.writer_cites in ("bad_quote_first", "bad_quote_always") and (first or self.writer_cites == "bad_quote_always"):
                 return reply(f'The report says "Revenue shrank to 40 million dollars in 2025" [chunk:{real}].')
             if self.writer_cites in ("bad_quote_first", "bad_quote_always", "good_quote"):
@@ -406,3 +408,24 @@ async def test_quote_checking_is_off_unless_the_pack_asks_for_it(env):
     _, events, run = await env.go()
     assert not [e for e in events if e.type == T.REVIEW_REJECTED] and run.result["unverified_quotes"] == 0
     assert "Exact text of those chunks" not in env.fake.writer_users[0]
+
+
+# --- allow_not_found ---
+async def test_honest_not_found_answer_needs_no_citation_when_the_pack_allows_it(env):
+    env.deps.packs["demo_research"].allow_not_found = True
+    env.fake.writer_cites = "not_found"
+    _, events, run = await env.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and run.status == "served" and not run.result["flagged"]
+    assert "NOT FOUND IN THE DOCUMENTS" in run.result["answer"] and run.result["sources"] == []
+
+
+async def test_a_citation_free_answer_is_still_refused_when_the_pack_does_not_allow_not_found(env):
+    env.fake.writer_cites = "not_found"
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 3 and "no citations" in rej[0].payload["reason"] and run.result["flagged"] is True
+
+
+async def test_served_sources_are_lean_and_carry_no_clause_text(env):
+    _, _, run = await env.go()
+    assert run.result["sources"] and all("text" not in s and "chunk_id" in s for s in run.result["sources"])

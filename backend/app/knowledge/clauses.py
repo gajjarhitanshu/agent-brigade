@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 
 # "12. Termination", "12.3 Either party may ...", "3) Notice"
-NUMBERED = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,3})[.)]?\s+([A-Z].*)$", re.DOTALL)
+NUMBERED = re.compile(r"^(\d{1,2}(?:\.\d{1,2}){0,3})[.)]?\s+([\"“‘'(\[]?[A-Z].*)$", re.DOTALL)   # definitions open with a quote: 1.1 "Services" means
 # "ARTICLE IV Fees", "Section 5: Payment"
 ARTICLE = re.compile(r"^(ARTICLE|Article|SECTION|Section)\s+([IVXLC]+|\d{1,2})\b[.:\-–]?\s*(.*)$", re.DOTALL)
 MAX_HEADING_CHARS = 70
@@ -30,6 +30,25 @@ def _is_title(rest: str) -> bool:
     return len(rest) <= MAX_HEADING_CHARS and not rest.rstrip().endswith((".", ";", ",", ":"))
 
 
+def split_block(text: str) -> list[str]:
+    """A text block can hold several paragraphs (blank line between) or a heading glued to its first clause.
+    Split at blank lines, and before a line that unmistakably starts a clause ("6.2 Either...", "12. Termination").
+    A wrapped line such as "40 million euros" is not split: clause starts need a dotted number or a short title."""
+    parts: list[str] = []
+    for chunk in re.split(r"\n\s*\n", text):
+        cur: list[str] = []
+        for line in chunk.splitlines():
+            m = NUMBERED.match(line.strip())
+            starts = bool(m) and (("." in m.group(1)) or _is_title(m.group(2)))
+            if starts and cur:
+                parts.append("\n".join(cur))
+                cur = []
+            cur.append(line)
+        if cur:
+            parts.append("\n".join(cur))
+    return [p for p in parts if p.strip()]
+
+
 def segment_blocks(blocks: list[Block]) -> list[dict]:
     segs: list[dict] = []
     titles: dict[str, str] = {}       # clause number -> title ("12" -> "Termination")
@@ -49,7 +68,9 @@ def segment_blocks(blocks: list[Block]) -> list[dict]:
             parts.pop()
         return ""
 
-    for b in blocks:
+    expanded = [sub for b in blocks for sub in ([b] if b.is_heading else
+                [Block(b.page, part) for part in split_block(b.text)])]
+    for b in expanded:
         text = b.text.strip()
         if not text:
             continue

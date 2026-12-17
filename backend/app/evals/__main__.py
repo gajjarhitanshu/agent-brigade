@@ -1,6 +1,6 @@
-"""Evaluation: 5 questions over 3 sample PDFs, run through the REAL engine and models.
+"""Evaluation: questions over sample PDFs, run through the REAL engine and models.
 
-    uv run python -m app.evals [--only N] [--strict]
+    uv run python -m app.evals [--pack demo_research|contract_qa] [--only N] [--strict]
 
 Needs: docker compose up -d, Ollama running, GEMINI_API_KEY in .env. Slow (minutes per question).
 Grades each answer on the demo pack's review checklist items (deterministic checks, see grade.py).
@@ -13,18 +13,35 @@ from collections import defaultdict
 from pathlib import Path
 
 from app.deps import build_deps
+from app.engine.quotes import verify_quotes
 from app.engine.runner import resume_order, run_order
 from app.engine.runs import create_run, get_run
-from app.evals.grade import grade
+from app.engine.state import cited_ids
+from app.evals.contract_corpus import CONTRACT_QUESTIONS, write_contracts
+from app.evals.grade import grade, grade_contract
 from app.evals.samples import QUESTIONS, write_samples
 from app.events.schema import EventType as T
 
-PACK = "demo_research"
+PACKS = {"demo_research": (write_samples, QUESTIONS), "contract_qa": (write_contracts, CONTRACT_QUESTIONS)}
 
 
-async def run_question(deps, doc_ids: list[str], q: dict) -> dict:
+async def independent_quote_problems(deps, answer: str, chunk_ids: list[str]) -> int:
+    """Re-check the quotes against the chunk text stored in the DATABASE, not the engine's own state."""
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.db.models import Chunk
+    if not chunk_ids:
+        return len(verify_quotes(answer, {}))
+    async with deps.sessions() as s:
+        rows = (await s.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_([uuid.UUID(c) for c in chunk_ids])))).all()
+    return len(verify_quotes(answer, {str(i): t for i, t in rows}))
+
+
+async def run_question(deps, pack: str, doc_ids: list[str], q: dict) -> dict:
     t0 = time.time()
-    run = await create_run(deps.sessions, PACK, q["q"], doc_ids)
+    run = await create_run(deps.sessions, pack, q["q"], doc_ids)
     await run_order(deps, run.id)
     if (await get_run(deps.sessions, run.id)).status == "awaiting_approval":
         await resume_order(deps, run.id)  # the eval plays the human who approves
@@ -36,30 +53,38 @@ async def run_question(deps, doc_ids: list[str], q: dict) -> dict:
         return out | {"error": (row.result or {}).get("error", row.status), "grades": None}
     r = row.result
     out["tokens"] = r["bill"]["tokens"]
-    out["grades"] = grade(raw_answer=r["raw_answer"], sources=r["sources"], expect=q["expect"], doc=q["doc"],
-                          flagged=r["flagged"], gave_up=any(e.payload.get("giving_up") for e in rejects))
+    gave_up = any(e.payload.get("giving_up") for e in rejects)
+    if pack == "contract_qa":
+        indep = await independent_quote_problems(deps, r["raw_answer"], cited_ids(r["raw_answer"]))
+        out["grades"] = grade_contract(raw_answer=r["raw_answer"], sources=r["sources"], question=q, flagged=r["flagged"], gave_up=gave_up,
+                                       unverified_quotes=r.get("unverified_quotes", 0), independent_quote_problems=indep)
+    else:
+        out["grades"] = grade(raw_answer=r["raw_answer"], sources=r["sources"], expect=q["expect"], doc=q["doc"],
+                              flagged=r["flagged"], gave_up=gave_up)
     out["answer"] = r["raw_answer"]
     return out
 
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--pack", default="demo_research", choices=sorted(PACKS))
     ap.add_argument("--only", type=int, help="run only question N (1-based)")
     ap.add_argument("--strict", action="store_true", help="exit 1 if any check fails")
     args = ap.parse_args()
-    questions = [QUESTIONS[args.only - 1]] if args.only else QUESTIONS
+    writer, all_questions = PACKS[args.pack]
+    questions = [all_questions[args.only - 1]] if args.only else all_questions
 
     deps, close = await build_deps()
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            docs = [await deps.kb.ingest(p.name, p.read_bytes()) for p in write_samples(Path(tmp))]
+            docs = [await deps.kb.ingest(p.name, p.read_bytes()) for p in writer(Path(tmp))]
         doc_ids = [str(d.id) for d, _ in docs]
         print(f"Knowledge base: {', '.join(d.name for d, _ in docs)}\n")
         totals: dict[str, list[bool]] = defaultdict(list)
         crashed = 0
         for i, q in enumerate(questions, start=args.only or 1):
             print(f"Q{i}. {q['q']}")
-            res = await run_question(deps, doc_ids, q)
+            res = await run_question(deps, args.pack, doc_ids, q)
             if res["grades"] is None:
                 crashed += 1
                 print(f"   RUN FAILED: {res['error']}\n")

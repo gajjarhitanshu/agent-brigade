@@ -1,4 +1,5 @@
 import io
+import tempfile
 
 import docx
 import pymupdf
@@ -140,3 +141,46 @@ async def test_docx_upload_through_the_knowledge_base(kb):
     assert not cached and doc.mime.endswith("wordprocessingml.document")
     hits = await kb.search("monthly fee standard plan", top_k=2)
     assert any("EUR 1,200" in h.text for h in hits)
+
+
+# ---------- found by a real flowing PDF (PyMuPDF Story), which hand-made test PDFs had hidden ----------
+def flowing_contract_pdf() -> bytes:
+    html = "<h1>MASTER SERVICES AGREEMENT</h1><p>Made between Northwind Analytics Ltd and Fabrikam Retail GmbH.</p>"
+    for n, cl in [("1. Definitions", ['1.1 "Services" means the analytics services.', "1.2 A Business Day is a weekday in Munich."]),
+                  ("6. Termination", ["6.1 Either party may terminate on 60 days' written notice.", "6.2 Either party may terminate at once for material breach."])]:
+        html += f"<h2>{n}</h2>" + "".join(f"<p>{c}</p>" for c in cl)
+    story = pymupdf.Story(html=html, user_css="body{font-family:sans-serif;font-size:12pt} p{margin:0 0 10pt 0}")
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        w = pymupdf.DocumentWriter(f.name); more = 1
+        while more:
+            dev = w.begin_page(pymupdf.paper_rect("a4")); more, _ = story.place(pymupdf.Rect(56, 64, 540, 780)); story.draw(dev); w.end_page()
+        w.close()
+        return open(f.name, "rb").read()
+
+
+def test_flowing_pdf_heading_glued_to_first_clause_is_split_and_ligatures_are_folded():
+    segs = parse_document("msa.pdf", flowing_contract_pdf())
+    got = [s["heading"] for s in segs]
+    assert got == [None, "§1 Definitions", "§1.1 Definitions", "§1.2 Definitions", "§6 Termination", "§6.1 Termination", "§6.2 Termination"], got
+    assert all("ﬁ" not in (s["heading"] or "") + s["text"] for s in segs)      # ligature folded, "Definitions" is searchable
+
+
+def test_blocks_with_blank_lines_or_glued_clauses_are_split():
+    s = seg((1, "1. Definitions\n\n1.1 First clause text here.\n1.2 Second clause text here."))
+    assert labels(s) == ["§1 Definitions", "§1.1 Definitions", "§1.2 Definitions"]
+
+
+def test_a_wrapped_line_that_starts_with_a_number_is_not_split():
+    s = seg((1, "3.1 Revenue grew strongly and reached\n40 Million euros in the year, which the board welcomed.\n2025 was a good year."))
+    assert labels(s) == ["§3.1"] and "40 Million" in s[0]["text"] and "2025 was" in s[0]["text"]
+
+
+def test_other_ligatures_and_fullwidth_forms_fold_at_ingestion():
+    segs = parse_document("a.txt", "1. Oﬃce Hours\n\n1.1 The ﬂoor is open.".encode())
+    assert segs[0]["heading"] == "§1 Office Hours" and "floor" in segs[1]["text"]
+
+
+@pytest.mark.parametrize("opener", ['"Services" means the analytics services.', "“Services” means the analytics services."])
+def test_definition_clauses_that_open_with_a_quotation_mark_are_clauses(opener):
+    got = labels(seg((1, "1. Definitions"), (1, f"1.1 {opener}")))
+    assert got[1] == ("§1.1 Definitions")

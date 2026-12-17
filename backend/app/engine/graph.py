@@ -20,6 +20,7 @@ from app.engine.waiter import chunk_list, run_task
 from app.events.schema import EventType as T
 
 OTHERS_CHARS = 1500
+NOT_FOUND = "NOT FOUND IN THE DOCUMENTS"
 
 
 def build_graph(rc: RunCtx, checkpointer=None):
@@ -110,7 +111,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
             reason = ("The answer cites chunk ids that were never retrieved: " + ", ".join(bogus)
                       + ". Cite only these valid chunk ids, written as [chunk:<id>] with the full id:\n"
                       + chunk_list(retrieved))
-        elif pack.require_citations and not cites:
+        elif pack.require_citations and not cites and not (pack.allow_not_found and NOT_FOUND in answer.upper()):
             reason = ("The answer has no citations. Cite every claim as [chunk:<id>], using these valid ids:\n"
                       + chunk_list(retrieved))
         elif pack.verify_quotes:
@@ -161,10 +162,11 @@ def build_graph(rc: RunCtx, checkpointer=None):
             unverified = verify_quotes(answer, {cid: c.get("text", "") for cid, c in retrieved.items()})
             answer = mark_unverified(answer, unverified)
         cited = [c for c in cited_ids(answer) if c in retrieved]
-        sources = [{"chunk_id": c, **retrieved[c]} for c in cited]
+        sources = [{"chunk_id": c, **{k: v for k, v in retrieved[c].items() if k != "text"}} for c in cited]   # lean: no clause text
         template = (rc.deps.templates_dir / pack.output_template).read_text()
         rendered = template.replace("{{ answer }}", answer).replace(
-            "{{ sources }}", "\n".join(f"- {s['document']}" + (f", page {s['page']}" if s["page"] else "")
+            "{{ sources }}", "\n".join(f"- {s['document']}" + (f", {s['heading']}" if s.get("heading") else "")
+                                       + (f", page {s['page']}" if s["page"] else "")
                                        + f" [chunk:{s['chunk_id']}]" for s in sources) or "(no sources cited)")
         return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources, "unverified_quotes": len(unverified)},
                 **({"flagged": True} if unverified else {})}

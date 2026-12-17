@@ -17,6 +17,7 @@ from app.llm.adapter import LLM
 from app.llm.config import Limits, load_models_config
 from app.packs.loader import PACKS_DIR, load_pack
 from app.tools import default_registry
+from tests.conftest import TEST_MODELS
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PLAN = {"summary": "read, research, write, check", "final_task": "t3", "tasks": [
@@ -96,7 +97,7 @@ def make_pdf(path):
 
 @pytest.fixture
 async def env(bus, kb, tmp_path):
-    cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
+    cfg = load_models_config(TEST_MODELS, env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
     fake = ScriptedLLM()
     llm = LLM(cfg, backend=fake)
     pdf = tmp_path / "r.pdf"
@@ -213,7 +214,7 @@ async def test_unknown_pack_fails_cleanly(env, bus):
 # --- plan validation unit tests ---
 @pytest.fixture
 def pack():
-    cfg = load_models_config(env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
+    cfg = load_models_config(TEST_MODELS, env={"GEMINI_MODEL": "g", "LOCAL_CHAT_MODEL": "l", "LOCAL_EMBED_MODEL": "e"})
     p = load_pack(PACKS_DIR / "demo_research.yaml", models=cfg)
     p.require_citations = False  # the citation rule has its own tests below
     return p

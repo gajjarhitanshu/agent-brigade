@@ -1,4 +1,5 @@
 import uuid
+from pathlib import Path
 
 import fakeredis
 import psycopg
@@ -11,6 +12,7 @@ from app.db.models import Base, Run
 from app.db.session import make_sessions
 from app.events.bus import EventBus
 
+TEST_MODELS = Path(__file__).parent / "models_fallback.yaml"
 TEST_DB = "agents_test"
 ADMIN_URL = settings.database_url.replace("postgresql+psycopg://", "postgresql://").rsplit("/", 1)[0] + "/postgres"
 TEST_URL = settings.database_url.rsplit("/", 1)[0] + f"/{TEST_DB}"

@@ -21,8 +21,8 @@ curl -s http://localhost:11434/api/tags | grep -q 'nomic-embed-text' && ok "mode
 
 if [ -f .env ]; then
   ok ".env exists"
-  grep -qE '^GEMINI_API_KEY=.{20,}' .env && ok "GEMINI_API_KEY set" || bad "GEMINI_API_KEY empty" "get key at aistudio.google.com"
-  grep -qE '^GEMINI_MODEL=gemini/[a-z0-9.-]+$' .env && ok "GEMINI_MODEL set" || bad "GEMINI_MODEL not set" "copy Flash model id from AI Studio"
+  grep -qE '^GEMINI_API_KEY=.{20,}' .env && echo "⚪ GEMINI_API_KEY set (unused: local-only mode)" || echo "⚪ GEMINI_API_KEY not set (fine: local-only mode)"
+  grep -qE '^LOCAL_CHAT_MODEL=ollama' .env && ok "LOCAL_CHAT_MODEL set" || bad "LOCAL_CHAT_MODEL not set" "see .env.example"
   grep -qE '^LANGFUSE_SECRET_KEY=.+' .env && ok "Langfuse keys set (optional)" || echo "⚪ Langfuse keys not set (optional)"
 else
   bad ".env missing" "create it from DEVELOP.md section 3.3"

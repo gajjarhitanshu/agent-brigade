@@ -1,5 +1,7 @@
+# Local-only: every model runs on this machine through Ollama. Nothing is sent to a third party.
+# (To use a hosted manager again, set `model:` and optionally `fallback:` for the manager role.)
 roles:
-  manager: { model: ${GEMINI_MODEL}, fallback: ${LOCAL_CHAT_MODEL}, max_output_tokens: 4000, num_ctx: 16384, think: false }
+  manager: { model: ${LOCAL_CHAT_MODEL}, max_output_tokens: 4000, num_ctx: 16384, think: false }
   waiter:  { model: ${LOCAL_CHAT_MODEL}, max_output_tokens: 2000, num_ctx: 16384, think: false }
 embeddings: { model: ${LOCAL_EMBED_MODEL} }
 limits: { max_waiters_hard_cap: 7, max_review_retries: 2, run_token_cap: 300000 }

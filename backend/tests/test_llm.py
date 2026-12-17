@@ -4,6 +4,7 @@ import pytest
 
 from app.llm.adapter import LLM, BudgetExceeded, Ledger
 from app.llm.config import load_models_config
+from tests.conftest import TEST_MODELS
 
 ENV = {"GEMINI_MODEL": "gemini/x", "LOCAL_CHAT_MODEL": "ollama_chat/q", "LOCAL_EMBED_MODEL": "emb"}
 
@@ -25,18 +26,18 @@ class FakeBackend:
 
 
 def make(backend):
-    return LLM(load_models_config(env=ENV), backend=backend)
+    return LLM(load_models_config(TEST_MODELS, env=ENV), backend=backend)
 
 
 def test_config_expands_env():
-    cfg = load_models_config(env=ENV)
+    cfg = load_models_config(TEST_MODELS, env=ENV)
     assert cfg.roles["manager"].model == "gemini/x" and cfg.roles["manager"].fallback == "ollama_chat/q"
     assert cfg.roles["waiter"].model == "ollama_chat/q" and cfg.limits.run_token_cap == 300000
 
 
 def test_config_missing_env_var():
     with pytest.raises(ValueError, match="GEMINI_MODEL"):
-        load_models_config(env={})
+        load_models_config(TEST_MODELS, env={})
 
 
 async def test_role_maps_to_model():
@@ -100,5 +101,5 @@ async def test_embed():
     async def emb(model, input):
         assert model == "ollama/emb"
         return NS(data=[{"embedding": [0.1, 0.2]} for _ in input])
-    llm = LLM(load_models_config(env=ENV), embed_backend=emb)
+    llm = LLM(load_models_config(TEST_MODELS, env=ENV), embed_backend=emb)
     assert await llm.embed(["a", "b"]) == [[0.1, 0.2], [0.1, 0.2]]

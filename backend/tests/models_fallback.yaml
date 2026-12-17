@@ -1,0 +1,7 @@
+# TEST-ONLY config with a hosted manager and a local fallback, so the fallback mechanism stays covered
+# even though the shipped config/models.yaml is local-only.
+roles:
+  manager: { model: ${GEMINI_MODEL}, fallback: ${LOCAL_CHAT_MODEL}, max_output_tokens: 4000 }
+  waiter:  { model: ${LOCAL_CHAT_MODEL}, max_output_tokens: 2000 }
+embeddings: { model: ${LOCAL_EMBED_MODEL} }
+limits: { max_waiters_hard_cap: 7, max_review_retries: 2, run_token_cap: 300000 }

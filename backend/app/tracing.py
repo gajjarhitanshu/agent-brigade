@@ -6,13 +6,19 @@ log = logging.getLogger(__name__)
 
 
 def tracing_enabled(env=os.environ) -> bool:
-    return bool(env.get("LANGFUSE_PUBLIC_KEY") and env.get("LANGFUSE_SECRET_KEY"))
+    """Cloud tracing sends prompts and answers (so document text) to a third party. It is OFF unless the keys are set
+    AND ALLOW_CLOUD_TRACING=1 says the owner accepts that."""
+    return bool(env.get("LANGFUSE_PUBLIC_KEY") and env.get("LANGFUSE_SECRET_KEY") and env.get("ALLOW_CLOUD_TRACING") == "1")
 
 
 def setup_tracing(env=os.environ) -> bool:
     """Turn on Langfuse if both keys are set. Returns whether it is on. Never raises."""
     if not tracing_enabled(env):
-        log.info("tracing disabled (no Langfuse keys)")
+        if env.get("LANGFUSE_PUBLIC_KEY") and env.get("LANGFUSE_SECRET_KEY"):
+            log.warning("Langfuse keys are set but tracing stays OFF: it would send document text to a third party. "
+                        "Set ALLOW_CLOUD_TRACING=1 to allow it.")
+        else:
+            log.info("tracing disabled (no Langfuse keys)")
         return False
     try:
         import langfuse  # noqa: F401

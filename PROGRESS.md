@@ -102,3 +102,9 @@ Built (`web/src/scene`, `web/src/components`): pure world reducer, event→beats
 ## 2026-12-17 — Phase 3 planned (not started)
 User approved Phase 2 and chose for Phase 3: policy & contract Q&A, export as Markdown + PDF, single-owner auth, **everything local** (manager moves to local qwen3:8b; Langfuse Cloud must stay off). Detailed plan and five open questions: `docs/PHASE3.md`. Verified before planning: PyMuPDF `Story` makes PDFs with no new dependency; stdlib scrypt works for the owner password.
 Note: `DEVELOP.md` is referenced by README/PROGRESS but was never added to the repo (it only existed as pasted text); the user may want to add it.
+
+## 2026-12-17 — Phase 3, step 1: local-only mode
+Done: `config/models.yaml` manager is local `qwen3:8b` with no fallback (no hosted model anywhere); Gemini vars optional (`check_setup.sh` 15/15 without requiring them); Langfuse Cloud now needs `ALLOW_CLOUD_TRACING=1` on top of keys (keys alone leave it OFF with a warning); fallback mechanism stays tested via `tests/models_fallback.yaml` (test-only hosted→local config). `scripts/verify_local_only.py`: runs a real order and samples every connection of the API and worker with lsof.
+**Proof:** API + worker started behind a dead proxy (`HTTPS_PROXY=http://127.0.0.1:9`), real order served end to end (plan, 3 waiters, review, approval); 125 samples saw only `127.0.0.1:11434` (Ollama), `[::1]:5432` (Postgres), `[::1]:6379` (Redis). Plan and review were produced by the local model. Limit: this watches our two processes, not Ollama's own behaviour, and a sampled check can miss a very short connection; it is strong evidence, not a mathematical proof.
+Tests: 118 backend pass.
+Next: step 2 — single-owner auth.

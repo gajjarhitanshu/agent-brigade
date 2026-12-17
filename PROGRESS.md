@@ -201,3 +201,6 @@ Tests: 386 backend, 74 web.
 Fresh-clone proof, GitHub CI green, the real problems found (see `docs/PHASE4.md` section 8). Two more found at the very end by running the real CI: **`tsc` failed on a clean checkout** (Next's generated `LayoutProps` type lives in `.next`, created only after a dev server or build; my local runs and even my own fresh-clone test had started the dev server first) -> `pnpm typecheck` runs `next typegen` first; and **enabling Dependabot immediately opened 8 pull requests** (outside effect of my config; I constrained it so it no longer proposes PyMuPDF 2.x, which it closed itself; I merged and closed nothing).
 Verified on GitHub Actions (ubuntu): lint, 386 backend tests, 74 web tests, licence check, audit — all green. Linux is therefore not entirely untested for the test suite, but `setup.sh`/`dev.sh` were only run on macOS.
 Repo visibility: still PRIVATE.
+
+## 2026-12-17 — Phase 4 signed off
+User signed off Phase 4. Repo still PRIVATE. Open items left to the user: review or disable the 8 Dependabot PRs, decide on the commit-identity rewrite, enable private vulnerability reporting, fill in the repo URL and copyright line in the README, decide whether to add DEVELOP.md, then decide when to make the repo public. Phases 1 to 4 of the plan are complete; Hindi and fine-tuning were deferred or skipped by the user.

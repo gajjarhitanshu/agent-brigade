@@ -1,6 +1,6 @@
 # Phase 3 — Policy & contract Q&A (detailed plan)
 
-Status: **built (2026-12-17), awaiting your "Phase 3 done".** Results and deviations are in section 9. The answers to section 8 were: add DOCX (yes), scans unsupported, synthetic corpus only, Langfuse off for good, disclaimer as worded.
+Status: **done (built and signed off 2026-12-17).** Results and deviations are in section 9. The answers to section 8 were: add DOCX (yes), scans unsupported, synthetic corpus only, Langfuse off for good, disclaimer as worded.
 
 ## 1. Decisions already made (2026-12-17)
 

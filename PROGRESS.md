@@ -165,7 +165,7 @@ What running the real models taught (none of it visible to fake-LLM tests):
 - [x] A misquoted clause is caught and rejected (tests; mutation-checked three ways); no unverified quote in any unflagged eval answer.
 - [~] Eval targets: >= 6/8 correct MET (7/8); both unanswerable questions handled correctly NOT reliably met (Q6 flaky).
 - [x] Markdown and PDF downloads open and contain the answer, sources, bill and disclaimer (looked at a rendered page; fetched from the UI).
-- [ ] User says "Phase 3 done".
+- [x] User said "Phase 3 done" (2026-12-17).
 
 ### What you need to do / know
 - **Run `cd backend && uv run python -m app.auth set-password`** to choose your owner password (I only used a throwaway one in test processes). Until then every API route answers 401.

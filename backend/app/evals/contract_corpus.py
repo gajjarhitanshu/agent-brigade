@@ -1,7 +1,6 @@
 """Synthetic contracts and policies for the contract_qa evaluation. Everything is invented (nothing downloaded,
 no real parties). Facts are chosen so a correct answer proves retrieval, and some clauses are deliberately MISSING
 (no indemnity, no data protection, no non-compete) to test that the system says "not found" instead of inventing."""
-import tempfile
 from pathlib import Path
 
 import pymupdf
@@ -111,6 +110,8 @@ CONTRACT_QUESTIONS = [
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as d:
-        for p in write_contracts(Path(d)):
-            print(p.name, len(pymupdf.open(p)), "pages")
+    import sys
+
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "samples" / "contracts"
+    for p in write_contracts(out):
+        print(p)

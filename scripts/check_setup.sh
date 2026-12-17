@@ -1,38 +1,48 @@
 #!/usr/bin/env bash
-# Verifies the Mac is ready for development. Read-only: changes nothing.
+# Verifies this machine is ready. Read-only: changes nothing. Tested on macOS; Linux should work but is untested.
 set -u
+. "$(dirname "$0")/lib.sh"
+cd "$ROOT"
 pass=0; fail=0
-ok()  { echo "✅ $1"; pass=$((pass+1)); }
-bad() { echo "❌ $1  →  $2"; fail=$((fail+1)); }
-has() { command -v "$1" >/dev/null 2>&1; }
+good() { ok "$1"; pass=$((pass+1)); }
+miss() { bad "$1" "$2"; fail=$((fail+1)); }
 
-has git   && ok "git $(git --version | awk '{print $3}')" || bad "git missing" "brew install git"
-has gh    && (gh auth status >/dev/null 2>&1 && ok "GitHub CLI logged in" || bad "gh not logged in" "gh auth login") || bad "gh missing" "brew install gh"
-has uv    && ok "uv $(uv --version | awk '{print $2}')" || bad "uv missing" "brew install uv"
-uv python find 3.12 >/dev/null 2>&1 && ok "Python 3.12 available" || bad "Python 3.12 missing" "uv python install 3.12"
-has node  && [[ "$(node -v)" == v22* ]] && ok "node $(node -v)" || bad "Node 22 missing" "brew install node@22 && brew link --overwrite node@22"
-has pnpm  && ok "pnpm $(pnpm -v)" || bad "pnpm missing" "corepack enable && corepack prepare pnpm@latest --activate"
-has docker && docker info >/dev/null 2>&1 && ok "Docker running" || bad "Docker not running" "install/open Docker Desktop"
-docker compose version >/dev/null 2>&1 && ok "docker compose available" || bad "docker compose missing" "update Docker Desktop"
-has ollama && ok "ollama installed" || bad "ollama missing" "brew install ollama && brew services start ollama"
-curl -s http://localhost:11434/api/tags >/dev/null 2>&1 && ok "Ollama server running" || bad "Ollama server not running" "brew services start ollama"
-curl -s http://localhost:11434/api/tags | grep -q '"qwen3:8b"' && ok "model qwen3:8b pulled" || bad "qwen3:8b missing" "ollama pull qwen3:8b"
-curl -s http://localhost:11434/api/tags | grep -q 'nomic-embed-text' && ok "model nomic-embed-text pulled" || bad "nomic-embed-text missing" "ollama pull nomic-embed-text"
+has git && good "git $(git --version | awk '{print $3}')" || miss "git missing" "install git (macOS: xcode-select --install; Linux: your package manager)"
+has uv && good "uv $(uv --version | awk '{print $2}')" || miss "uv missing" "install uv: https://docs.astral.sh/uv/  (macOS: brew install uv)"
+if has uv; then uv python find 3.12 >/dev/null 2>&1 && good "Python 3.12 available" || miss "Python 3.12 missing" "uv python install 3.12"; fi
+if has node && [[ "$(node -v)" == v22* ]]; then good "node $(node -v)"; else miss "Node 22 needed (found: $(node -v 2>/dev/null || echo none))" "macOS: brew install node@22 && brew link --overwrite node@22   |  or use nvm: nvm install 22"; fi
+has pnpm && good "pnpm $(pnpm -v)" || miss "pnpm missing" "corepack enable && corepack prepare pnpm@latest --activate"
+if has docker && docker info >/dev/null 2>&1; then good "Docker running"; else miss "Docker not running" "install and open Docker Desktop (or start the Docker daemon)"; fi
+docker compose version >/dev/null 2>&1 && good "docker compose available" || miss "docker compose missing" "update Docker Desktop / install the compose plugin"
+has ollama && good "ollama installed" || miss "ollama missing" "install from https://ollama.com (macOS: brew install ollama && brew services start ollama)"
+if curl -s http://localhost:11434/api/tags >/dev/null 2>&1; then
+  good "Ollama server running"
+  tags="$(curl -s http://localhost:11434/api/tags)"
+  chat="$(env_or LOCAL_CHAT_MODEL ollama_chat/qwen3:8b)"; chat="${chat#*/}"; embed="$(env_or LOCAL_EMBED_MODEL nomic-embed-text)"
+  echo "$tags" | grep -q "\"$chat\"" && good "model $chat pulled" || miss "model $chat missing (about 5 GB)" "ollama pull $chat"
+  echo "$tags" | grep -q "$embed" && good "model $embed pulled" || miss "model $embed missing" "ollama pull $embed"
+else
+  miss "Ollama server not running" "start it: brew services start ollama  (or run: ollama serve)"
+fi
 
 if [ -f .env ]; then
-  ok ".env exists"
-  grep -qE '^GEMINI_API_KEY=.{20,}' .env && echo "⚪ GEMINI_API_KEY set (unused: local-only mode)" || echo "⚪ GEMINI_API_KEY not set (fine: local-only mode)"
-  grep -qE '^LOCAL_CHAT_MODEL=ollama' .env && ok "LOCAL_CHAT_MODEL set" || bad "LOCAL_CHAT_MODEL not set" "see .env.example"
-  grep -qE '^LANGFUSE_SECRET_KEY=.+' .env && ok "Langfuse keys set (optional)" || echo "⚪ Langfuse keys not set (optional)"
+  good ".env exists"
+  grep -qE '^LOCAL_CHAT_MODEL=ollama' .env && good "LOCAL_CHAT_MODEL set" || miss "LOCAL_CHAT_MODEL not set" "copy .env.example to .env"
+  grep -qE '^OWNER_PASSWORD_HASH=scrypt:' .env && good "owner password set" || miss "owner password not set" "cd backend && uv run python -m app.auth set-password"
+  grep -qE '^LANGFUSE_SECRET_KEY=.+' .env && echo "⚠️  Langfuse keys are set; cloud tracing stays OFF unless ALLOW_CLOUD_TRACING=1 (it would send document text to a third party)" || echo "⚪ Cloud tracing off (good: nothing leaves this machine)"
 else
-  bad ".env missing" "create it from DEVELOP.md section 3.3"
+  miss ".env missing" "run ./scripts/setup.sh (or copy .env.example to .env)"
 fi
-grep -qs '^\.env$' .gitignore && ok ".env is git-ignored" || bad ".env not in .gitignore" "echo .env >> .gitignore"
+{ git check-ignore -q .env 2>/dev/null || grep -qs '^\.env$' .gitignore; } && good ".env is git-ignored" || miss ".env not git-ignored" "echo .env >> .gitignore"
 
-mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
-free_gb=$(df -g . | awk 'NR==2{print $4}')
-[ "$free_gb" -ge 20 ] && ok "disk free: ${free_gb} GB" || bad "low disk: ${free_gb} GB" "free at least 20 GB"
-echo "ℹ️  RAM: ${mem_gb} GB"
+for spec in "API_PORT:8000" "WEB_PORT:3000" "POSTGRES_PORT:5432" "REDIS_PORT:6379"; do
+  name="${spec%%:*}"; def="${spec##*:}"; p="$(env_or "$name" "$def")"
+  if port_busy "$p"; then echo "⚪ port $p ($name) is in use (fine if it is this app already running; otherwise change $name in .env)"; fi
+done
+
+ram=$(total_ram_gb); free=$(free_disk_gb)
+[ "$free" -ge 20 ] && good "disk free: ${free} GB" || miss "low disk: ${free} GB" "free at least 20 GB (models alone are about 5.5 GB)"
+[ "$ram" -ge 16 ] && good "RAM: ${ram} GB" || echo "⚠️  RAM: ${ram} GB. The 8B local model wants about 16 GB; expect it to be slow or fail with less."
 
 echo; echo "Passed: $pass   Failed: $fail"
-[ "$fail" -eq 0 ] && echo "🎉 Phase 0 setup complete." || exit 1
+[ "$fail" -eq 0 ] && echo "🎉 Ready." || exit 1

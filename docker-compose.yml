@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: agents
       POSTGRES_PASSWORD: agents
       POSTGRES_DB: agents
-    ports: ["127.0.0.1:5432:5432"]   # localhost only: the DB holds private documents
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]   # localhost only: the DB holds private documents
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agents"]
@@ -13,7 +13,7 @@ services:
       retries: 10
   redis:
     image: redis:7
-    ports: ["127.0.0.1:6379:6379"]   # localhost only (Redis has no password)
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]   # localhost only (Redis has no password)
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

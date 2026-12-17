@@ -57,3 +57,17 @@ def test_admitted_assumptions_are_detected(sentence):
 ])
 def test_legitimate_uses_are_not_flagged(sentence):
     assert assumption_phrases(sentence) == []
+
+
+@pytest.mark.parametrize("statement", [
+    "The question touches on the non-compete period, which is not covered in the provided documents. Nothing is missing.",
+    "The agreement does not contain an indemnity clause or any hold harmless provision at all.",
+    "There is no mention of a data protection clause anywhere in the services agreement text.",
+    "The handbook is silent on non-compete obligations for departing employees after resignation.",
+])
+def test_statements_of_absence_need_no_citation(statement):
+    assert uncited_claims(statement, V) == []
+
+
+def test_a_positive_claim_still_needs_its_citation():
+    assert uncited_claims("The agreement contains a broad indemnity clause covering all losses of the Customer.", V)

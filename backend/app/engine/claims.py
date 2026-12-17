@@ -5,7 +5,11 @@ from app.engine.state import CHUNK_TAG, cited_ids
 
 MIN_CLAIM_WORDS = 8
 NOT_FOUND = "NOT FOUND IN THE DOCUMENTS"
-EXEMPT_STARTS = ("nothing missing", "no problems", "none.", "none")
+EXEMPT_STARTS = ("nothing missing", "nothing is missing", "no problems", "none.", "none")
+# a statement that something is ABSENT cannot carry a citation: there is no clause to point to
+ABSENCE = re.compile(r"\b(?:not|never)\s+(?:\w+\s+)?(?:found|covered|specified|stated|mentioned|addressed|provided|included|explicit)\b|"
+                     r"\b(?:does|do|did)\s+not\s+(?:contain|include|mention|say|specify|address|provide|cover|state)\b|"
+                     r"\bno\s+(?:\w+\s+){0,3}(?:clause|provision|mention|reference)\b|\bsilent\b", re.IGNORECASE)
 
 
 def units(text: str) -> list[str]:
@@ -33,7 +37,8 @@ def uncited_claims(answer: str, valid_ids: set[str]) -> list[str]:
     bad = []
     for u in units(answer):
         words = len(CHUNK_TAG.sub("", u).split())
-        if words < MIN_CLAIM_WORDS or NOT_FOUND in u.upper() or u.lstrip("-*• ").lower().startswith(EXEMPT_STARTS):
+        if (words < MIN_CLAIM_WORDS or NOT_FOUND in u.upper() or ABSENCE.search(u)
+                or u.lstrip("-*• ").lower().startswith(EXEMPT_STARTS)):
             continue
         if not (set(cited_ids(u)) & valid_ids):
             bad.append(u)

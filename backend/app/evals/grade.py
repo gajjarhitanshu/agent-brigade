@@ -1,6 +1,7 @@
 """Deterministic grading of one served answer against the demo pack's review checklist."""
 import re
 
+from app.engine.claims import uncited_claims, units  # noqa: F401  (units re-exported for tests)
 from app.engine.state import CHUNK_TAG, cited_ids
 
 MIN_WORDS = 6  # shorter fragments ("The answer is:") are not factual claims
@@ -47,23 +48,6 @@ NOT_FOUND_PHRASES = re.compile(r"does not (contain|include|mention|say|specify|a
 SECTIONS = ("short answer", "key clauses", "risks and gaps", "not found in the documents")
 
 
-def units(text: str) -> list[str]:
-    """Claim units: consecutive lines up to and including the first line that carries a [chunk:] tag.
-    A location label followed by its quotation line is therefore one unit."""
-    out, cur = [], []
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            if cur:
-                out.append(" ".join(cur)); cur = []
-            continue
-        cur.append(line.strip())
-        if CHUNK_TAG.search(line):
-            out.append(" ".join(cur)); cur = []
-    if cur:
-        out.append(" ".join(cur))
-    return out
-
-
 def grade_contract(*, raw_answer: str, sources: list[dict], question: dict, flagged: bool, gave_up: bool,
                    unverified_quotes: int, independent_quote_problems: int) -> dict[str, tuple[bool, str]]:
     low = " ".join(raw_answer.lower().split())
@@ -72,9 +56,7 @@ def grade_contract(*, raw_answer: str, sources: list[dict], question: dict, flag
     body_low = " ".join(body.lower().split())
     valid = {s["chunk_id"] for s in sources}
     not_found_stated = NOT_FOUND in body_low
-    claims = [u for u in units(raw_answer) if len(CHUNK_TAG.sub("", u).split()) >= 8 and NOT_FOUND not in u.lower()
-              and not u.lstrip().lower().startswith(("nothing missing", "no problems"))]
-    uncited = [u for u in claims if not (set(cited_ids(u)) & valid)]
+    uncited = uncited_claims(raw_answer, valid)
 
     if question.get("not_found"):
         ok = (not_found_stated or bool(NOT_FOUND_PHRASES.search(body))) and unverified_quotes == 0

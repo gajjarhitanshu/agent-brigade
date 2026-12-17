@@ -90,3 +90,4 @@ def test_describe_tells_the_writer_what_the_clause_really_says():
     ans = f'"Either party may terminate on 30 days notice" [chunk:{CID}]'
     text = describe(v(ans), {CID: CHUNK})
     assert "not in that chunk" in text and "60 days' written notice" in text and "WITHOUT quotation marks" in text
+    assert "do not invent one: write NOT FOUND IN THE DOCUMENTS" in text

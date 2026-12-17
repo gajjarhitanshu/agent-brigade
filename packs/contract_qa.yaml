@@ -12,19 +12,21 @@ roles:
       the obligation, the defined terms, synonyms). For each relevant clause give its location exactly as the search
       result shows it (document, section such as §6.1, page) and copy the key sentence exactly, with its
       [chunk:<id>]. If nothing relevant turns up, write NOT FOUND IN THE DOCUMENTS and list the searches you tried.
-      Never answer from memory.
+      Never answer from memory. If the question involves a deadline, period or amount, also find the clauses that state
+      the dates, durations and figures it depends on (for example the start date, the term length, the end date).
     tools: [kb_search]
     model: waiter
-    token_budget: 20000
+    token_budget: 40000
   - id: analyst
     prompt: >-
       Explain what the clauses found mean for the question: who must do what, by when, under which conditions and
       exceptions, and any amounts. Use calculator for arithmetic and date_calc for every date, deadline or notice
       period; never compute these yourself. Quote key wording exactly as "quote" [chunk:<id>], copied from the search
-      results. Add nothing the clauses do not say. If the documents are silent or unclear on a point, say so.
+      results. Add nothing the clauses do not say. Never assume or invent a date, period or amount: take every input of a
+      calculation from the clauses exactly as written, and if one is missing, search for it or say NOT FOUND IN THE DOCUMENTS. If the documents are silent or unclear on a point, say so.
     tools: [kb_search, calculator, date_calc]
     model: waiter
-    token_budget: 20000
+    token_budget: 40000
   - id: risk_checker
     prompt: >-
       Check the documents for risks and gaps that matter to the question. Search the standard topics that are
@@ -34,7 +36,7 @@ roles:
       DOCUMENTS. Point out one-sided or unusual terms factually, without legal conclusions.
     tools: [kb_search]
     model: waiter
-    token_budget: 20000
+    token_budget: 40000
   - id: writer
     prompt: >-
       Write the final answer only from the findings, in Markdown, with exactly these sections. "## Short answer":
@@ -47,7 +49,7 @@ roles:
       quotation marks. Give no legal advice and predict no outcome.
     tools: []
     model: waiter
-    token_budget: 20000
+    token_budget: 40000
   - id: checker
     prompt: >-
       Check the written answer against the clauses. Confirm that (1) every statement is supported by a cited clause,
@@ -56,7 +58,7 @@ roles:
       precisely, or write "No problems found."
     tools: [kb_search]
     model: waiter
-    token_budget: 15000
+    token_budget: 30000
 review_checklist:
   - answers_the_question
   - every_claim_cited
@@ -67,4 +69,6 @@ output_template: contract_answer.md
 disclaimer: This is an automated summary, not legal advice.
 require_citations: true
 verify_quotes: true
+cite_every_claim: true
+ground_tool_inputs: true
 allow_not_found: true

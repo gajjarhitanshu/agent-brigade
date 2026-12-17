@@ -15,6 +15,7 @@ class RoleConfig(BaseModel):
     model: str
     fallback: str | None = None
     max_output_tokens: int = 2000
+    retries: int = 1  # extra attempts on the same model after a transient error (e.g. Ollama repeat-limit abort)
     think: bool | None = None  # False = disable Qwen-style thinking on Ollama models (much faster)
     num_ctx: int | None = None  # context window for Ollama models (their default is small)
     price_per_1m_tokens: float = 0.0  # free tier / local = 0

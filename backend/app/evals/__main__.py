@@ -34,8 +34,14 @@ async def independent_quote_problems(deps, answer: str, chunk_ids: list[str]) ->
     from app.db.models import Chunk
     if not chunk_ids:
         return len(verify_quotes(answer, {}))
+    real = []
+    for c in chunk_ids:
+        try:
+            real.append(uuid.UUID(c))
+        except ValueError:
+            continue            # a malformed citation id is simply a quote that cannot be verified
     async with deps.sessions() as s:
-        rows = (await s.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_([uuid.UUID(c) for c in chunk_ids])))).all()
+        rows = (await s.execute(select(Chunk.id, Chunk.text).where(Chunk.id.in_(real)))).all() if real else []
     return len(verify_quotes(answer, {str(i): t for i, t in rows}))
 
 
@@ -68,11 +74,11 @@ async def run_question(deps, pack: str, doc_ids: list[str], q: dict) -> dict:
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pack", default="demo_research", choices=sorted(PACKS))
-    ap.add_argument("--only", type=int, help="run only question N (1-based)")
+    ap.add_argument("--only", type=int, nargs="+", help="run only these question numbers (1-based)")
     ap.add_argument("--strict", action="store_true", help="exit 1 if any check fails")
     args = ap.parse_args()
     writer, all_questions = PACKS[args.pack]
-    questions = [all_questions[args.only - 1]] if args.only else all_questions
+    numbered = [(i, q) for i, q in enumerate(all_questions, 1) if not args.only or i in args.only]
 
     deps, close = await build_deps()
     try:
@@ -82,7 +88,8 @@ async def main() -> int:
         print(f"Knowledge base: {', '.join(d.name for d, _ in docs)}\n")
         totals: dict[str, list[bool]] = defaultdict(list)
         crashed = 0
-        for i, q in enumerate(questions, start=args.only or 1):
+        questions = [q for _, q in numbered]
+        for i, q in numbered:
             print(f"Q{i}. {q['q']}")
             res = await run_question(deps, args.pack, doc_ids, q)
             if res["grades"] is None:

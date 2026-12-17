@@ -88,8 +88,9 @@ def validate_plan(plan: Plan, pack: Pack, limits: Limits) -> Plan:
         bad = [d for d in t.depends_on if d not in ids or d == t.id]
         if bad:
             raise ValueError(f"task {t.id} depends on unknown task(s) {bad}")
-        cap = pack.role(t.role).token_budget
-        t.token_budget = min(t.token_budget or cap, cap)
+        # Budgets belong to the pack, not to the manager model: a small local model once planned 2000 tokens for a task
+        # that needs tens of thousands, and the run died on its first tool step. Whatever the plan says, the role's budget applies.
+        t.token_budget = pack.role(t.role).token_budget
     cap = min(pack.max_waiters, limits.max_waiters_hard_cap)
     used = {t.role for t in plan.tasks}
     if len(used) > cap:

@@ -5,6 +5,7 @@ import uuid
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 
+from app.engine.claims import uncited_claims
 from app.engine.manager import (
     ManagerError,
     Plan,
@@ -119,9 +120,16 @@ def build_graph(rc: RunCtx, checkpointer=None):
             problems = verify_quotes(answer, texts)
             if problems:
                 reason = describe(problems, texts)
+        if reason is None and pack.cite_every_claim:
+            loose = uncited_claims(answer, set(retrieved))
+            if loose:
+                reason = ("These statements carry no [chunk:<id>] citation:\n"
+                          + "\n".join(f"{i}. {u[:200]}" for i, u in enumerate(loose[:3], 1))
+                          + (f"\n(and {len(loose) - 3} more)" if len(loose) > 3 else "")
+                          + "\nCite each statement with a chunk id from the retrieved list, or delete it.")
         if reason:
-            quote_issue = reason.startswith("Some quotations")
-            verdict = Review(passed=False, failed_checks=["quotes_are_verbatim" if quote_issue else "every_claim_cited"],
+            failed = ("quotes_are_verbatim" if reason.startswith("Some quotations") else "every_claim_cited")
+            verdict = Review(passed=False, failed_checks=[failed],
                              retry_tasks=[p.final_task], reason=reason)
         else:
             others = "\n".join(f"[{k}] {v['output'][:OTHERS_CHARS]}" for k, v in results.items()

@@ -2,6 +2,7 @@
 import json
 import time
 
+from app.engine.grounding import check_tool_args, extract_dates
 from app.engine.manager import render
 from app.engine.state import RunCtx
 from app.events.schema import EventType
@@ -9,6 +10,7 @@ from app.llm.adapter import BudgetExceeded, Usage
 
 MAX_STEPS = 6
 MAX_LISTED_CHUNKS = 20
+WRAP_UP_AT = 0.6   # fraction of the token budget after which a waiter must stop using tools and answer
 MAX_QUOTED_CHUNKS = 10
 MAX_CHUNK_TEXT_CHARS = 1500
 TOOL_RESULT_CHARS = 12_000
@@ -65,7 +67,9 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
     ledger_key = f"{agent_id}/{task['id']}/{attempt}"  # token budget applies per task attempt
     budget = task.get("token_budget") or role.token_budget
     usage, retrieved, output = Usage(), {}, ""
-    used_tools, nudged = False, False
+    used_tools, nudged, wrapping_up = False, False, False
+    tool_dates: set[str] = set()      # dates produced by date_calc earlier in this task
+    tool_numbers: set[str] = set()    # results of calculator earlier in this task
     t0 = time.monotonic()
 
     await rc.emit(EventType.TASK_STARTED, agent_id, task["id"], role=role.id,
@@ -73,8 +77,13 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
     try:
         for step in range(MAX_STEPS + 1):
             last = step == MAX_STEPS
+            if (step > 0 and specs and not wrapping_up and not last
+                    and rc.ledger.by_agent[ledger_key].total >= WRAP_UP_AT * budget):
+                wrapping_up = True
+                messages.append({"role": "user", "content": "You are nearly out of budget. Do not use any more tools. "
+                                 "Give your final answer now, from what you have gathered."})
             res = await rc.deps.llm.complete(role.model, messages, ledger=rc.ledger, agent_id=ledger_key,
-                                             token_budget=budget, tools=None if last or not specs else specs,
+                                             token_budget=budget, tools=None if last or wrapping_up or not specs else specs,
                                              trace_id=rc.trace_id)
             usage.prompt += res.usage.prompt
             usage.completion += res.usage.completion
@@ -96,14 +105,27 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
                 for i, c in enumerate(res.tool_calls)]})
             for i, c in enumerate(res.tool_calls):
                 args = _args(c["arguments"])
-                await rc.emit(EventType.TOOL_CALLED, agent_id, task["id"], tool=c["name"], args=args)
-                out = await rc.deps.registry.call(c["name"], args, rc.tool_ctx, allowed=role.tools)
+                refused = None
+                if rc.pack.ground_tool_inputs:
+                    texts = [h.get("text", "") for h in {**(chunks or {}), **retrieved}.values()]
+                    refused = check_tool_args(c["name"], args, texts, tool_dates, tool_numbers)
+                if refused:
+                    out = {"error": refused}
+                    await rc.emit(EventType.TOOL_CALLED, agent_id, task["id"], tool=c["name"], args=args, refused=True)
+                else:
+                    await rc.emit(EventType.TOOL_CALLED, agent_id, task["id"], tool=c["name"], args=args)
+                    out = await rc.deps.registry.call(c["name"], args, rc.tool_ctx, allowed=role.tools)
+                    if "result" in out and c["name"] == "date_calc" and isinstance(out["result"], dict):
+                        tool_dates |= extract_dates(json.dumps(out["result"]))
+                    if "result" in out and c["name"] == "calculator":
+                        r = out["result"]
+                        tool_numbers.add(str(int(r)) if isinstance(r, (int, float)) and float(r).is_integer() else str(r))
                 if c["name"] == "kb_search" and "result" in out:
-                    chunks = [{k: h[k] for k in ("chunk_id", "document", "page", "heading")} for h in out["result"]]
+                    found = [{k: h[k] for k in ("chunk_id", "document", "page", "heading")} for h in out["result"]]
                     retrieved.update({h["chunk_id"]: {"document": h["document"], "page": h["page"], "heading": h["heading"],
                                                       "text": h["text"]} for h in out["result"]})
                     await rc.emit(EventType.KNOWLEDGE_RETRIEVED, agent_id, task["id"],
-                                  query=args.get("query", ""), chunks=chunks)
+                                  query=args.get("query", ""), chunks=found)
                 messages.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}",
                                  "content": json.dumps(out)[:TOOL_RESULT_CHARS]})
     except BudgetExceeded as e:

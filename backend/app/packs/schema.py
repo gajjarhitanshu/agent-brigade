@@ -19,6 +19,8 @@ class Pack(BaseModel):
     review_checklist: list[str] = Field(min_length=1)
     output_template: str
     require_citations: bool = False  # final answer must cite retrieved chunks; plan must use kb_search
+    cite_every_claim: bool = False   # code rejects any statement (8+ words) that carries no valid [chunk:] citation
+    ground_tool_inputs: bool = False  # date_calc dates and calculator figures must appear in the retrieved clauses
     disclaimer: str = ""            # shown at the end of every answer and export of this pack
     allow_not_found: bool = False    # an answer saying NOT FOUND IN THE DOCUMENTS may have no citation (nothing exists to cite)
     verify_quotes: bool = False      # every "quoted" passage [chunk:id] must appear word for word in that chunk

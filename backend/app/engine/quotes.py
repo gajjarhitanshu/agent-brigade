@@ -104,5 +104,6 @@ def describe(problems: list[QuoteProblem], chunks: dict[str, str], limit: int = 
             lines.append(f'{i}. "{p.quote[:160]}" [chunk:{p.chunk_id}] is not in that chunk. The chunk says: "{actual}"')
     if len(problems) > limit:
         lines.append(f"(and {len(problems) - limit} more)")
-    lines.append("Copy quoted text exactly from the chunk, or paraphrase WITHOUT quotation marks.")
+    lines.append("Copy quoted text exactly from the chunk, or paraphrase WITHOUT quotation marks. If the documents contain no clause "
+                 "that says this, do not invent one: write NOT FOUND IN THE DOCUMENTS instead.")
     return "\n".join(lines)

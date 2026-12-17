@@ -63,6 +63,13 @@ def _default_embed_backend() -> Backend:
     return litellm.aembedding
 
 
+TRANSIENT = ("repeat limit", "aborted", "timed out", "timeout", "connection", "internal server error", "500", "502", "503", "overloaded")
+
+
+def _transient(e: Exception) -> bool:
+    return any(k in f"{type(e).__name__} {e}".lower() for k in TRANSIENT)
+
+
 def _short(e: Exception) -> str:
     msg = " ".join(str(e).split())
     return msg[:160] + ("…" if len(msg) > 160 else "")
@@ -102,16 +109,24 @@ class LLM:
         models = [rc.model] + ([rc.fallback] if rc.fallback else [])
         last_err: Exception | None = None
         for i, model in enumerate(models):
-            extra: dict[str, Any] = {}
-            if model.startswith("ollama"):
-                if rc.num_ctx:
-                    extra["num_ctx"] = rc.num_ctx
-                if rc.think is not None:
-                    extra["think"] = rc.think
-            try:
-                resp = await backend(model=model, **kwargs, **extra)
-            except Exception as e:  # noqa: BLE001 - provider error / bad key / rate limit -> try fallback
-                last_err = e
+            resp = None
+            for attempt in range(1 + max(0, rc.retries)):
+                extra: dict[str, Any] = {}
+                if model.startswith("ollama"):
+                    if rc.num_ctx:
+                        extra["num_ctx"] = rc.num_ctx
+                    if rc.think is not None:
+                        extra["think"] = rc.think
+                    if attempt:  # a different sampler path breaks a degenerate repetition loop
+                        extra.update(temperature=0.4 + 0.2 * attempt, repeat_penalty=1.15)
+                try:
+                    resp = await backend(model=model, **kwargs, **extra)
+                    break
+                except Exception as e:  # noqa: BLE001 - provider error / bad key / rate limit
+                    last_err = e
+                    if not _transient(e):
+                        break          # a bad key or quota will not fix itself: go straight to the fallback
+            if resp is None:
                 continue
             result = self._parse(resp, model, messages, fell_back=i > 0)
             if i > 0 and last_err is not None:

@@ -45,6 +45,10 @@ class ScriptedLLM:
         self.models_used: list[str] = []
         self.writer_users: list[str] = []
         self.researcher_skips_tool_once = False
+        self.researcher_loops = False
+        self.researcher_date_mode = False
+        self.researcher_msgs: list[list] = []
+        self.researcher_calls: list[dict] = []
 
     async def __call__(self, model, messages, max_tokens=None, tools=None, response_format=None, **kw):
         self.models_used.append(model)
@@ -68,6 +72,21 @@ class ScriptedLLM:
                 stored = re.search(r"\(file: ([^)]+)\)", system).group(1)
                 return reply(tool=("pdf_parse", {"file": stored}))
             return reply("Facts: revenue was 40 million dollars.")
+        if role == "researcher" and self.researcher_date_mode:
+            self.researcher_msgs.append([m for m in messages if m["role"] == "tool"])
+            toolmsgs = [m for m in messages if m["role"] == "tool"]
+            if not toolmsgs:     # first: an INVENTED date
+                return reply(tool=("date_calc", {"operation": "add", "date": "2031-05-05", "amount": 90, "unit": "days"}))
+            if len(toolmsgs) == 1:   # after being refused: search for the real clause
+                return reply(tool=("kb_search", {"query": "revenue"}))
+            if len(toolmsgs) == 2:   # now a GROUNDED date (the date written in the report), computed with the tool
+                return reply(tool=("date_calc", {"operation": "add", "date": "15 March 2025", "amount": 90, "unit": "days"}))
+            return reply("Deadline computed from the document: 2025-06-13.")
+        if role == "researcher" and self.researcher_loops:
+            self.researcher_calls.append({"tools": bool(tools), "wrap": any("nearly out of budget" in str(m.get("content")) for m in messages)})
+            if tools:
+                return reply(tool=("kb_search", {"query": "revenue"}))
+            return reply("Final findings from what was gathered: revenue was 40 million.")
         if role == "researcher":
             nudged = any("must use your tools" in str(m.get("content")) for m in messages)
             if not tool_msgs and self.researcher_skips_tool_once and not nudged:
@@ -84,6 +103,10 @@ class ScriptedLLM:
             first = not has_feedback
             if self.writer_cites == "none_first" and first:
                 return reply("Revenue was 40 million dollars.")
+            if self.writer_cites == "uncited_claim_first" and first:
+                return reply(f"Revenue was 40 million dollars [chunk:{real}].\nThe company also reported strong growth across many different regions of the world.")
+            if self.writer_cites == "uncited_claim_first":
+                return reply(f"Revenue was 40 million dollars [chunk:{real}].")
             if self.writer_cites == "not_found":
                 return reply("## Short answer\nNOT FOUND IN THE DOCUMENTS. Searched for: revenue, income.")
             if self.writer_cites in ("bad_quote_first", "bad_quote_always") and (first or self.writer_cites == "bad_quote_always"):
@@ -97,7 +120,7 @@ class ScriptedLLM:
 
 def make_pdf(path):
     doc = pymupdf.open()
-    doc.new_page().insert_text((72, 72), "Annual report. Revenue grew to 40 million dollars in 2025.")
+    doc.new_page().insert_text((72, 72), "Annual report. Revenue grew to 40 million dollars in 2025. Signed on 15 March 2025.")
     doc.save(path)
 
 
@@ -246,9 +269,10 @@ def test_validate_role_cap(pack):
         validate_plan(mk(("a", "reader", []), ("b", "writer", []), ("c", "checker", [])), pack, Limits())
 
 
-def test_validate_clamps_budget_and_picks_final_sink(pack):
+def test_the_pack_budget_always_applies_whatever_the_manager_plans_and_the_final_sink_is_picked(pack):
     p = mk(("a", "reader", []), ("b", "writer", ["a"]))
-    p.tasks[0].token_budget = 10**9
+    p.tasks[0].token_budget = 10**9          # too generous: capped
+    p.tasks[1].token_budget = 2000           # too stingy (a real local manager did this): raised to the pack's budget
     out = validate_plan(p, pack, Limits())
     assert out.tasks[0].token_budget == 20000 and out.tasks[1].token_budget == 15000
     assert out.final_task == "b"
@@ -429,3 +453,61 @@ async def test_a_citation_free_answer_is_still_refused_when_the_pack_does_not_al
 async def test_served_sources_are_lean_and_carry_no_clause_text(env):
     _, _, run = await env.go()
     assert run.result["sources"] and all("text" not in s and "chunk_id" in s for s in run.result["sources"])
+
+
+# --- cite_every_claim ---
+async def test_an_uncited_statement_is_rejected_by_code_then_fixed(env):
+    env.deps.packs["demo_research"].cite_every_claim = True
+    env.fake.writer_cites = "uncited_claim_first"
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 1 and rej[0].payload["failed_checks"] == ["every_claim_cited"] and rej[0].payload["model"] == "deterministic-check"
+    assert "strong growth across many different regions" in rej[0].payload["reason"]
+    assert run.status == "served" and not run.result["flagged"] and "strong growth" not in run.result["answer"]
+
+
+async def test_per_claim_checking_is_off_unless_the_pack_asks(env):
+    env.fake.writer_cites = "uncited_claim_first"
+    _, events, run = await env.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and "strong growth" in run.result["answer"]
+
+
+# --- waiter wrap-up ---
+async def test_a_waiter_that_keeps_calling_tools_is_told_to_wrap_up_and_still_delivers(env):
+    env.deps.packs["demo_research"].role("researcher").token_budget = 300      # 120 tokens per fake call: wrap-up after 2 calls
+    env.fake.researcher_loops = True
+    _, events, run = await env.go()
+    calls = env.fake.researcher_calls
+    assert any(c["wrap"] and not c["tools"] for c in calls)                   # the wrap-up call had no tools
+    assert len(calls) < 6                                                      # stopped by the budget, not the step cap
+    done = next(e for e in events if e.type == T.TASK_COMPLETED and e.task_id == "t2")
+    assert "Final findings" in done.payload["output"] and run.status == "served"
+
+
+def test_the_plan_prompt_no_longer_invites_the_manager_to_set_budgets():
+    from app.engine.manager import PROMPTS
+    text = (PROMPTS / "plan.md").read_text()
+    assert "token_budget" not in text and "Do not set token budgets" in text
+
+
+# --- ground_tool_inputs ---
+async def test_an_invented_date_is_refused_and_the_waiter_searches_then_uses_a_grounded_date(env):
+    pack = env.deps.packs["demo_research"]
+    pack.ground_tool_inputs = True
+    pack.role("researcher").tools = ["kb_search", "date_calc"]
+    env.fake.researcher_date_mode = True
+    _, events, run = await env.go()
+    calls = [e for e in events if e.type == T.TOOL_CALLED and e.task_id == "t2"]
+    assert [(c.payload["tool"], bool(c.payload.get("refused"))) for c in calls] == [("date_calc", True), ("kb_search", False), ("date_calc", False)]
+    first_answer = env.fake.researcher_msgs[1][0]["content"]                 # what the model was told after the refusal
+    assert "does not appear in the retrieved clauses" in first_answer and "2031-05-05" in first_answer
+    assert "2025-06-13" in next(e for e in events if e.type == T.TASK_COMPLETED and e.task_id == "t2").payload["output"]
+    assert run.status == "served"
+
+
+async def test_grounding_is_off_unless_the_pack_asks_for_it(env):
+    env.deps.packs["demo_research"].role("researcher").tools = ["kb_search", "date_calc"]
+    env.fake.researcher_date_mode = True
+    _, events, _ = await env.go()
+    first = next(e for e in events if e.type == T.TOOL_CALLED and e.task_id == "t2")
+    assert first.payload["tool"] == "date_calc" and not first.payload.get("refused")

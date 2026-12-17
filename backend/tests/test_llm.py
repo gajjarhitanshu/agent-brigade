@@ -55,6 +55,51 @@ async def test_manager_falls_back_on_error():
     assert "401 invalid key" in r.fallback_reason
 
 
+class FlakyBackend(FakeBackend):
+    """Fails the first call for a model with a transient error, then works."""
+    def __init__(self, error, **kw):
+        super().__init__(**kw)
+        self.error, self.failed = error, set()
+
+    async def __call__(self, model, **kw):
+        if model not in self.failed:
+            self.failed.add(model)
+            self.calls.append((model, kw))
+            raise RuntimeError(self.error)
+        return await super().__call__(model, **kw)
+
+
+async def test_transient_error_is_retried_on_the_same_model_with_a_different_sampler():
+    b = FlakyBackend('{"error":"prediction aborted, token repeat limit reached"}')
+    r = await make(b).complete("waiter", [{"role": "user", "content": "x"}])
+    assert not r.fell_back and r.model == "ollama_chat/q" and len(b.calls) == 2
+    assert "temperature" not in b.calls[0][1] and b.calls[1][1]["temperature"] > 0.3 and b.calls[1][1]["repeat_penalty"] > 1
+
+
+async def test_a_bad_key_is_not_retried_but_goes_straight_to_the_fallback():
+    b = FakeBackend(fail={"gemini/x"})
+    r = await make(b).complete("manager", [{"role": "user", "content": "x"}])
+    assert [c[0] for c in b.calls] == ["gemini/x", "ollama_chat/q"] and r.fell_back
+
+
+async def test_retry_can_be_switched_off_and_a_second_failure_still_surfaces():
+    cfg = load_models_config(TEST_MODELS, env=ENV)
+    cfg.roles["waiter"].retries = 0
+    b = FlakyBackend("token repeat limit reached")
+    with pytest.raises(RuntimeError, match="all models failed"):
+        await LLM(cfg, backend=b).complete("waiter", [])
+    assert len(b.calls) == 1
+
+    class AlwaysBroken(FakeBackend):
+        async def __call__(self, model, **kw):
+            self.calls.append((model, kw))
+            raise RuntimeError("connection reset")
+    b2 = AlwaysBroken()
+    with pytest.raises(RuntimeError, match="all models failed"):
+        await make(b2).complete("waiter", [])
+    assert len(b2.calls) == 2                                   # one retry, then give up
+
+
 async def test_waiter_has_no_fallback_so_error_raises():
     with pytest.raises(RuntimeError, match="all models failed"):
         await make(FakeBackend(fail={"ollama_chat/q"})).complete("waiter", [])

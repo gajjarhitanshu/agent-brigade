@@ -69,6 +69,21 @@ POST /runs/{id}/approve          resumes the paused run
 - Langfuse tracing is optional: set the `LANGFUSE_*` keys and `uv sync --extra tracing`.
 - `ENGINE_DEBUG_FORCE_BAD_ANSWER=1` (dev only) corrupts the first final answer to exercise the review loop.
 
+## Contract and policy Q&A (Phase 3)
+
+`packs/contract_qa.yaml`, fully local (`config/models.yaml` has no hosted model). Upload PDF, DOCX, TXT or MD (scans are not supported),
+ask a question, approve, then read the answer with numbered citations to clause and page, or download it as Markdown or PDF.
+Every answer ends with: "This is an automated summary, not legal advice."
+
+Code-level safeguards (pack flags, all on for this pack): `require_citations`, `verify_quotes` (quotes must be word for word in the
+cited clause), `cite_every_claim`, `ground_tool_inputs` (dates and amounts fed to `date_calc` / `calculator` must appear in the
+documents), `no_assumptions`, `allow_not_found`. They catch fabrication; they cannot catch a wrong interpretation. Read the sources.
+
+```bash
+cd backend && uv run python -m app.evals --pack contract_qa   # 8 questions over 3 synthetic contracts, real local models, ~25 min
+python3 scripts/verify_local_only.py --pack contract_qa --question "..." backend/samples/contracts/*.pdf   # network-connection proof
+```
+
 ## The restaurant scene (Phase 2)
 
 `web/src/scene/` — the scene is a pure function of the event stream; nothing moves unless an event says so.

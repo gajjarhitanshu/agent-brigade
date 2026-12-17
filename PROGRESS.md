@@ -146,3 +146,28 @@ Web: answer rendered as Markdown (react-markdown, which never renders raw HTML),
 Checked in a browser with a real served contract run: Markdown renders, sources show `northwind_msa.pdf, §6.1 Termination, page 2`, both downloads return 200 with correct types with the session and 401 without. Looked at a rendered PDF page.
 Tests: 263 backend, 64 web.
 Next: step 8 — full contract eval on local models.
+
+## 2026-12-17 — Phase 3, steps 8–9: contract eval on real models, fixes, final proof  (PHASE 3 BUILT)
+Five full eval runs plus a targeted re-run; table and honest reading in `docs/PHASE3.md` section 9. Headline: 7/8 correct on the last full run, 8/8 completed, **no unverified quotation ever served unflagged**; Q6 (an absent indemnity clause) is flaky (invented quotes are caught and the answer is flagged, not clean); Q3 (date needing two clauses + a calculation) is still a miss, now an honest "not specified" instead of a wrong date.
+
+What running the real models taught (none of it visible to fake-LLM tests):
+- **The local manager picked 2,000-token budgets** for tasks needing 40,000 and runs died on the first tool step -> budgets now always come from the pack.
+- Ollama aborts with "token repeat limit" now and then -> one retry on the same model with a different sampler (not for bad keys).
+- Waiters now wrap up (no more tools) at 60% of budget so a task always ends with output.
+- Writers put `[chunk:NOT FOUND IN THE DOCUMENTS]` inside citations (normalised), wrote "is assumed to be" (rejected), left statements uncited (rejected by `cite_every_claim`), invented dates (`ground_tool_inputs` refuses them and sends the model back to search), and invented quotes for absent clauses (caught, flagged, marked).
+- My own mistakes, caught by checks: a vacuous route-protection test, a shadowed variable in the new waiter code, an eval harness crash on a malformed citation id, a grader that credited a section HEADING for "not found", and a per-claim rule that wrongly demanded a citation for an absence statement. All fixed with tests.
+- The real flowing PDFs exposed three clause-detector bugs hand-made PDFs hid (ligatures, heading glued to its first clause, quoted definitions).
+
+### Done-when (Phase 3)
+- [x] 322 backend + 64 web tests pass; ruff, eslint, tsc clean; production build OK.
+- [x] Nothing reachable without login (route sweep test with a mutation check; browser; curl; SSE and exports included).
+- [x] A contract order completes end to end on local models only, behind a dead proxy, with login, approval and both exports: 394 connection samples saw only 127.0.0.1:11434 / 5432 / 6379. Also done through the real UI (login, upload, question, scene, approve, answer, downloads).
+- [x] A misquoted clause is caught and rejected (tests; mutation-checked three ways); no unverified quote in any unflagged eval answer.
+- [~] Eval targets: >= 6/8 correct MET (7/8); both unanswerable questions handled correctly NOT reliably met (Q6 flaky).
+- [x] Markdown and PDF downloads open and contain the answer, sources, bill and disclaimer (looked at a rendered page; fetched from the UI).
+- [ ] User says "Phase 3 done".
+
+### What you need to do / know
+- **Run `cd backend && uv run python -m app.auth set-password`** to choose your owner password (I only used a throwaway one in test processes). Until then every API route answers 401.
+- `.env` still holds your Gemini key; local-only mode never uses it. You may want to delete it.
+- Known limits: scans unsupported (no OCR); Word auto-numbered clauses are cited by heading, not number; 8B-model reasoning across several clauses is weak; orders take minutes; single owner only; real contracts untested (synthetic corpus only); the approve button can appear before the scene finishes animating.

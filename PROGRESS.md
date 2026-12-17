@@ -171,3 +171,6 @@ What running the real models taught (none of it visible to fake-LLM tests):
 - **Run `cd backend && uv run python -m app.auth set-password`** to choose your owner password (I only used a throwaway one in test processes). Until then every API route answers 401.
 - `.env` still holds your Gemini key; local-only mode never uses it. You may want to delete it.
 - Known limits: scans unsupported (no OCR); Word auto-numbered clauses are cited by heading, not number; 8B-model reasoning across several clauses is weak; orders take minutes; single owner only; real contracts untested (synthetic corpus only); the approve button can appear before the scene finishes animating.
+
+## 2026-12-17 — Phase 3 signed off; Phase 4 re-scoped and planned (not started)
+User said "Phase 3 done". Phase 4 answers: pilot users = people who clone the repo (open resource), limits = queue AND quotas, Hindi skipped, fine-tuning deferred. This turns Phase 4 into open-source readiness (not hosted multi-user); plan and three open questions in `docs/PHASE4.md`. Checked first: no secrets or private paths in tracked files or history; commits are authored `Hitanshu <<machine-email-removed>>` (visible if the repo goes public); repo is private; **PyMuPDF is AGPL-3.0** and constrains the project licence.

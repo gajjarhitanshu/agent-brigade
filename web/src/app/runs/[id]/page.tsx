@@ -2,10 +2,28 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { API, EVENT_TYPES, TERMINAL, approveRun, getRun, type RunEvent } from "@/lib/api";
-import { agentColor, clock, summarize } from "@/lib/timeline";
+import { agentColor } from "@/lib/timeline";
+import { AgentPanel } from "@/components/AgentPanel";
+import type { SceneControls, SceneStatus } from "@/components/SceneCanvas";
+import { Timeline } from "@/components/Timeline";
+import { initialWorld } from "@/scene/world";
+import type { World } from "@/scene/types";
 import { t } from "@/i18n";
+
+const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
+function subscribeReducedMotion(cb: () => void) {
+  const mq = window.matchMedia(REDUCED_QUERY);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+const SceneCanvas = dynamic(() => import("@/components/SceneCanvas"), {
+  ssr: false,
+  loading: () => <p className="p-6 text-sm text-zinc-500">{t.sceneLoading}</p>,
+});
 
 type Bill = { duration_ms: number; tokens: number; cost_usd: number;
   agents: { agent_id: string; role: string; tokens: number; duration_ms: number; cost_usd: number }[] };
@@ -27,6 +45,13 @@ function RunView() {
   const [approving, setApproving] = useState(false);
   const [error, setError] = useState("");
   const [question, setQuestion] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [world, setWorld] = useState<World>(initialWorld());
+  const [scene, setScene] = useState<SceneStatus>({ applied: 0, backlog: 0, speed: 1, playing: false });
+  const prefersReduced = useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia(REDUCED_QUERY).matches, () => false);
+  const [override, setOverride] = useState<boolean | null>(null);   // the checkbox wins over the OS setting once touched
+  const reduced = override ?? prefersReduced;
+  const controls = useRef<SceneControls | null>(null);
 
   useEffect(() => { getRun(id).then((r) => setQuestion(r.question)).catch(() => {}); }, [id]);
 
@@ -57,11 +82,10 @@ function RunView() {
     finally { setApproving(false); }
   }, [id]);
 
-  const start = events[0]?.ts;
   const status = failed ? "failed" : served ? "served" : pendingApproval ? "awaiting approval" : events.length ? "running" : "queued";
 
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-6 p-6">
+    <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
       <header>
         <Link href="/" className="text-sm text-zinc-500 underline">{t.newOrderLink}</Link>
         <h1 className="mt-2 text-xl font-semibold">{t.order}</h1>
@@ -86,22 +110,27 @@ function RunView() {
         </div>
       )}
 
-      <section>
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-500">{t.timeline}</h2>
-        {lost && <p className="mb-2 text-sm text-amber-600">{t.connectionLost}</p>}
-        <ol className="space-y-0.5 font-mono text-xs leading-5" data-testid="timeline">
-          {events.length === 0 && <li className="text-zinc-500">{t.waitingForEvents}</li>}
-          {events.map((e) => (
-            <li key={e.seq} className="flex gap-2">
-              <span className="w-8 shrink-0 text-right text-zinc-400">{e.seq}</span>
-              <span className="w-12 shrink-0 text-zinc-400">{clock(e.ts, start ?? e.ts)}</span>
-              <span className={`w-24 shrink-0 font-semibold ${agentColor(e.agent_id)}`}>{e.agent_id ?? "—"}{e.task_id ? `/${e.task_id}` : ""}</span>
-              <span className="w-36 shrink-0 text-zinc-500">{e.type}</span>
-              <span className={e.type === "review.rejected" || e.type === "run.failed" ? "text-red-600" : ""}>{summarize(e)}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="controls">
+        <span data-testid="playback-status" className={scene.backlog > 0 ? "font-medium text-amber-600" : "text-zinc-500"}>
+          {scene.backlog > 0 ? `${t.catchingUp} ×${scene.speed} · ${scene.backlog} ${t.queued}` : t.live}
+        </span>
+        <button onClick={() => controls.current?.skip()} disabled={scene.backlog === 0}
+          className="rounded border border-zinc-300 px-3 py-1 disabled:opacity-40 dark:border-zinc-700">{t.skipToNow}</button>
+        <button onClick={() => controls.current?.replay()} disabled={events.length === 0}
+          className="rounded border border-zinc-300 px-3 py-1 disabled:opacity-40 dark:border-zinc-700">{t.replay}</button>
+        <label className="ml-auto flex items-center gap-1.5">
+          <input type="checkbox" checked={reduced} onChange={(e) => setOverride(e.target.checked)} />{t.reducedMotion}
+        </label>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+        <SceneCanvas events={events} reducedMotion={reduced} selectedId={selected} onSelect={setSelected}
+          onWorld={setWorld} onStatus={setScene} controlsRef={controls} />
+        <aside className="space-y-6">
+          <AgentPanel agentId={selected} world={world} events={events} />
+          <Timeline events={events} lost={lost} />
+        </aside>
+      </div>
 
       {served && <Result payload={served.payload as { answer: string; flagged: boolean; sources: Source[]; bill: Bill }} />}
     </main>

@@ -76,3 +76,25 @@ Built: approval pause (LangGraph interrupt, Postgres checkpointer, `POST /runs/{
 - No reject-with-comment path, only approve. Scanned PDFs rejected (no OCR). `web_fetch` not implemented. Generic mode (no pack) not built (marked lower priority in DEVELOP.md).
 - Order form lives on `/`, timeline on `/runs/[id]` (DEVELOP.md described one page).
 - Browser file picker sets one file at a time in my test tooling; the form supports multiple.
+
+## 2026-12-17 — Phase 2 COMPLETE (restaurant scene)
+Decisions: user chose community Rive files, then (after I browsed the marketplace: only one-off clips in mixed styles, no manager/waiter set with our 8 states, the closest — "Chef tossing dough", CC BY — is built from AI-generated raster parts; nothing downloaded) chose **draw in code, Rive later**. Characters are flat-vector PixiJS behind a `Character`/`CharacterFactory` interface so Rive files can replace them without touching choreography/playback.
+
+Built (`web/src/scene`, `web/src/components`): pure world reducer, event→beats choreography, XState playback (strict seq order, 2–4x catch-up, skip-to-now, replay, reduced motion), PixiJS scene (5 zones: manager's desk + menu board, kitchen stations, pantry shelf, the pass with plates + lamp, dining room with table/customer/bill), clickable characters with a side panel (role, tools, live log), controls bar, Phase 1 text timeline kept beside the scene. `@pixi/react` v9 (`<Application onInit>`) hosts the canvas; the scene itself is imperative.
+
+### Done-when (Phase 2)
+- [x] A stored run replays exactly. 58 vitest tests on three REAL event logs (reject+retry, parallel, clean): animated playback, live one-at-a-time arrival, skip-to-now at any point, and double replay all end in the identical world; nothing applied twice (mutation-checked: a fake that ignores cancel makes it fail). In the real browser the final actor states/positions were identical after natural playback, after Replay, after Replay+Skip, and in reduced motion (replays in ~54 ms).
+- [x] A live run animates in sync with the backend: placed a real order, watched the page (events received = events applied, backlog 0 while idle; bounded lag of ~2 events during long walks), approved in the UI, served; a stored replay of that same run ended in the same scene as the live one.
+- Production `pnpm build`, lint, typecheck clean. Backend untouched (113 tests).
+
+### Found along the way
+- Pixi v8 `Graphics.arc()` continues from the previous point and drew a stray streak across the scene; replaced with polygon domes / quadratic curves. Visible only in the real browser.
+- React 19 lint forbids ref writes during render and sync setState in effects; reduced-motion uses `useSyncExternalStore`.
+- Next.js here needs `useParams()` under `<Suspense>`.
+- The live run's manager was the local model (Gemini free quota already used up that day).
+
+### Known limits
+- One table per run (no multi-order floor). The approve button can appear a few seconds before the scene finishes animating up to that point (the queue catches up).
+- Layout checked in the ~800–1300 px browser pane only; not tuned for phones. Tiny text in the canvas at small widths.
+- No sound. Eight states are procedural poses, not hand-animated.
+- Phase 3 not started: first real use-case pack, export, simple auth.

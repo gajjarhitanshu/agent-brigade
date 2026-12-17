@@ -1,0 +1,430 @@
+[
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 1,
+  "type": "order.received",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "pack_id": "demo_research",
+   "question": "How often must the Nimbus X2 filter be replaced?",
+   "documents": [
+    "nimbus_manual.pdf"
+   ]
+  },
+  "ts": "2026-12-16T21:29:59.349582+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 2,
+  "type": "plan.created",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "model": "ollama_chat/qwen3:8b",
+   "tasks": [
+    {
+     "id": "t1",
+     "role": "reader",
+     "depends_on": [],
+     "instruction": "Extract the key facts about the Nimbus X2 filter replacement frequency from the provided document 'nimbus_manual.pdf'.",
+     "token_budget": 20000
+    },
+    {
+     "id": "t2",
+     "role": "researcher",
+     "depends_on": [
+      "t1"
+     ],
+     "instruction": "Search the knowledge base for any additional evidence or clarification regarding the Nimbus X2 filter replacement frequency.",
+     "token_budget": 20000
+    },
+    {
+     "id": "t3",
+     "role": "writer",
+     "depends_on": [
+      "t1",
+      "t2"
+     ],
+     "instruction": "Write the final answer based on the extracted information, citing the relevant chunk from the manual.",
+     "token_budget": 15000
+    }
+   ],
+   "summary": "Identify the replacement frequency of the Nimbus X2 filter from the manual and provide a cited answer.",
+   "fell_back": true,
+   "final_task": "t3",
+   "fallback_reason": "litellm.RateLimitError: litellm.RateLimitError: geminiException - { \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your plan \u2026"
+  },
+  "ts": "2026-12-16T21:30:24.316794+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 3,
+  "type": "waiter.hired",
+  "agent_id": "waiter-1",
+  "task_id": null,
+  "payload": {
+   "role": "reader",
+   "tools": [
+    "pdf_parse"
+   ],
+   "token_budget": 20000
+  },
+  "ts": "2026-12-16T21:30:24.351504+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 4,
+  "type": "waiter.hired",
+  "agent_id": "waiter-2",
+  "task_id": null,
+  "payload": {
+   "role": "researcher",
+   "tools": [
+    "kb_search"
+   ],
+   "token_budget": 20000
+  },
+  "ts": "2026-12-16T21:30:24.358178+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 5,
+  "type": "waiter.hired",
+  "agent_id": "waiter-3",
+  "task_id": null,
+  "payload": {
+   "role": "writer",
+   "tools": [],
+   "token_budget": 15000
+  },
+  "ts": "2026-12-16T21:30:24.361948+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 6,
+  "type": "task.waiting",
+  "agent_id": "waiter-2",
+  "task_id": "t2",
+  "payload": {
+   "waiting_on": [
+    "t1"
+   ]
+  },
+  "ts": "2026-12-16T21:30:24.365844+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 7,
+  "type": "task.waiting",
+  "agent_id": "waiter-3",
+  "task_id": "t3",
+  "payload": {
+   "waiting_on": [
+    "t1",
+    "t2"
+   ]
+  },
+  "ts": "2026-12-16T21:30:24.374608+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 8,
+  "type": "task.started",
+  "agent_id": "waiter-1",
+  "task_id": "t1",
+  "payload": {
+   "role": "reader",
+   "attempt": 0,
+   "instruction": "Extract the key facts about the Nimbus X2 filter replacement frequency from the provided document 'nimbus_manual.pdf'."
+  },
+  "ts": "2026-12-16T21:30:24.38198+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 9,
+  "type": "tool.called",
+  "agent_id": "waiter-1",
+  "task_id": "t1",
+  "payload": {
+   "args": {
+    "file": "12ba2431fedd0740e74046b24508e4d25866154f9a7bbec9f8396d39b4872f48.pdf",
+    "last_page": null,
+    "first_page": 1
+   },
+   "tool": "pdf_parse"
+  },
+  "ts": "2026-12-16T21:30:34.822916+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 10,
+  "type": "task.completed",
+  "agent_id": "waiter-1",
+  "task_id": "t1",
+  "payload": {
+   "role": "reader",
+   "output": "The Nimbus X2 HEPA filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:12ba2431fedd0740e74046b24508e4d25866154f9a7bbec9f8396d39b4872f48.pdf:1].",
+   "tokens": 1313,
+   "duration_ms": 19277
+  },
+  "ts": "2026-12-16T21:30:43.667791+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 11,
+  "type": "task.started",
+  "agent_id": "waiter-2",
+  "task_id": "t2",
+  "payload": {
+   "role": "researcher",
+   "attempt": 0,
+   "instruction": "Search the knowledge base for any additional evidence or clarification regarding the Nimbus X2 filter replacement frequency."
+  },
+  "ts": "2026-12-16T21:30:43.706086+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 12,
+  "type": "tool.called",
+  "agent_id": "waiter-2",
+  "task_id": "t2",
+  "payload": {
+   "args": {
+    "query": "Nimbus X2 filter replacement frequency",
+    "top_k": 8
+   },
+   "tool": "kb_search"
+  },
+  "ts": "2026-12-16T21:30:49.712825+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 13,
+  "type": "knowledge.retrieved",
+  "agent_id": "waiter-2",
+  "task_id": "t2",
+  "payload": {
+   "query": "Nimbus X2 filter replacement frequency",
+   "chunks": [
+    {
+     "page": 1,
+     "heading": null,
+     "chunk_id": "e71aa8c7-d1ed-4ecd-9e81-33731ae7552b",
+     "document": "nimbus_manual.pdf"
+    },
+    {
+     "page": 2,
+     "heading": null,
+     "chunk_id": "65092cf1-9379-4d76-a2c1-6c251bf02ae5",
+     "document": "nimbus_manual.pdf"
+    }
+   ]
+  },
+  "ts": "2026-12-16T21:30:49.835441+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 14,
+  "type": "task.completed",
+  "agent_id": "waiter-2",
+  "task_id": "t2",
+  "payload": {
+   "role": "researcher",
+   "output": "The Nimbus X2 HEPA filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:12ba2431fedd0740e74046b24508e4d25866154f9a7bbec9f8396d39b4872f48.pdf:1].",
+   "tokens": 1473,
+   "duration_ms": 15524
+  },
+  "ts": "2026-12-16T21:30:59.231456+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 15,
+  "type": "task.started",
+  "agent_id": "waiter-3",
+  "task_id": "t3",
+  "payload": {
+   "role": "writer",
+   "attempt": 0,
+   "instruction": "Write the final answer based on the extracted information, citing the relevant chunk from the manual."
+  },
+  "ts": "2026-12-16T21:30:59.255549+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 16,
+  "type": "task.completed",
+  "agent_id": "waiter-3",
+  "task_id": "t3",
+  "payload": {
+   "role": "writer",
+   "output": "The Nimbus X2 filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:12ba2431fedd0740e74046b24508e4d25866154f9a7bbec9f8396d39b4872f48.pdf:1].",
+   "tokens": 629,
+   "duration_ms": 10761
+  },
+  "ts": "2026-12-16T21:31:10.019558+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 17,
+  "type": "review.rejected",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "model": "deterministic-check",
+   "reason": "The answer cites chunk ids that were never retrieved: 12ba2431fedd0740e74046b24508e4d25866154f9a7bbec9f8396d39b4872f48.pdf:1, 0d29bea7-3828-43a2-a1d9-a5efa1cb37ed. Cite only these valid chunk ids, written as [chunk:<id>] with the full id:\n- e71aa8c7-d1ed-4ecd-9e81-33731ae7552b (nimbus_manual.pdf, page 1)\n- 65092cf1-9379-4d76-a2c1-6c251bf02ae5 (nimbus_manual.pdf, page 2)",
+   "attempt": 0,
+   "fell_back": false,
+   "giving_up": false,
+   "retry_tasks": [
+    "t3"
+   ],
+   "failed_checks": [
+    "every_claim_cited"
+   ]
+  },
+  "ts": "2026-12-16T21:31:10.04324+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 18,
+  "type": "task.started",
+  "agent_id": "waiter-3",
+  "task_id": "t3",
+  "payload": {
+   "role": "writer",
+   "attempt": 1,
+   "instruction": "Write the final answer based on the extracted information, citing the relevant chunk from the manual."
+  },
+  "ts": "2026-12-16T21:31:10.055805+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 19,
+  "type": "task.completed",
+  "agent_id": "waiter-3",
+  "task_id": "t3",
+  "payload": {
+   "role": "writer",
+   "output": "The Nimbus X2 filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b].",
+   "tokens": 909,
+   "duration_ms": 6756
+  },
+  "ts": "2026-12-16T21:31:16.813998+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 20,
+  "type": "review.passed",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "model": "ollama_chat/qwen3:8b",
+   "checks": [
+    "answers_the_question",
+    "every_claim_cited",
+    "no_contradictions"
+   ],
+   "attempt": 1,
+   "fell_back": true,
+   "fallback_reason": "litellm.RateLimitError: litellm.RateLimitError: geminiException - { \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota, please check your plan \u2026"
+  },
+  "ts": "2026-12-16T21:31:22.134612+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 21,
+  "type": "approval.requested",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "answer": "# Answer\n\nThe Nimbus X2 filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b].\n\n## Sources\n- nimbus_manual.pdf, page 1 [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b]\n",
+   "flagged": false,
+   "sources": [
+    {
+     "page": 1,
+     "heading": null,
+     "chunk_id": "e71aa8c7-d1ed-4ecd-9e81-33731ae7552b",
+     "document": "nimbus_manual.pdf"
+    }
+   ]
+  },
+  "ts": "2026-12-16T21:31:22.159162+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 22,
+  "type": "approval.given",
+  "agent_id": "user",
+  "task_id": null,
+  "payload": {
+   "approved": true,
+   "waited_ms": 191
+  },
+  "ts": "2026-12-16T21:31:22.357872+00:00"
+ },
+ {
+  "run_id": "39e3943a-a4af-4dd8-84a2-11087ddc7eeb",
+  "seq": 23,
+  "type": "order.served",
+  "agent_id": "manager",
+  "task_id": null,
+  "payload": {
+   "bill": {
+    "agents": [
+     {
+      "role": "manager",
+      "tokens": 1191,
+      "agent_id": "manager",
+      "cost_usd": 0.0,
+      "duration_ms": 0,
+      "prompt_tokens": 929,
+      "completion_tokens": 262
+     },
+     {
+      "role": "reader",
+      "tokens": 1313,
+      "agent_id": "waiter-1",
+      "cost_usd": 0.0,
+      "duration_ms": 19277,
+      "prompt_tokens": 1131,
+      "completion_tokens": 182
+     },
+     {
+      "role": "researcher",
+      "tokens": 1473,
+      "agent_id": "waiter-2",
+      "cost_usd": 0.0,
+      "duration_ms": 15524,
+      "prompt_tokens": 1350,
+      "completion_tokens": 123
+     },
+     {
+      "role": "writer",
+      "tokens": 1538,
+      "agent_id": "waiter-3",
+      "cost_usd": 0.0,
+      "duration_ms": 17517,
+      "prompt_tokens": 1395,
+      "completion_tokens": 143
+     }
+    ],
+    "tokens": 5515,
+    "cost_usd": 0.0,
+    "duration_ms": 82810
+   },
+   "answer": "# Answer\n\nThe Nimbus X2 filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b].\n\n## Sources\n- nimbus_manual.pdf, page 1 [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b]\n",
+   "flagged": false,
+   "sources": [
+    {
+     "page": 1,
+     "heading": null,
+     "chunk_id": "e71aa8c7-d1ed-4ecd-9e81-33731ae7552b",
+     "document": "nimbus_manual.pdf"
+    }
+   ],
+   "raw_answer": "The Nimbus X2 filter must be replaced every 6 months, or sooner if the filter indicator turns red [chunk:e71aa8c7-d1ed-4ecd-9e81-33731ae7552b]."
+  },
+  "ts": "2026-12-16T21:31:22.36925+00:00"
+ }
+]

@@ -5,7 +5,9 @@ their work, asks a human for approval, and serves a cited answer with a bill. Ev
 SSE. Free tools only: local models via Ollama plus the Gemini free tier. See `DEVELOP.md` for the full plan and
 `PROGRESS.md` for the build log.
 
-Phase 1 (engine + plain text timeline) is what is built here. The restaurant scene is Phase 2.
+Phase 1 (engine + plain text timeline) and Phase 2 (the animated restaurant scene) are built.
+
+![The manager carries the dish to the table and waits for approval](docs/phase2-awaiting-approval.jpg)
 
 ## Prerequisites
 
@@ -28,7 +30,8 @@ the answer when the manager asks.
 ## Test and evaluate
 
 ```bash
-cd backend
+cd web && pnpm test            # scene logic: world reducer, choreography, XState playback, on real event logs
+cd ../backend
 uv run pytest                    # fake LLM, throwaway test database; never calls a real model
 uv run python -m app.evals       # REAL models: 5 questions over 3 sample PDFs, graded per checklist item
 uv run python -m app.evals --only 2 --strict
@@ -52,3 +55,17 @@ POST /runs/{id}/approve          resumes the paused run
   `kb_search` task upstream of the answer and rejects any `[chunk:<id>]` that was not retrieved.
 - Langfuse tracing is optional: set the `LANGFUSE_*` keys and `uv sync --extra tracing`.
 - `ENGINE_DEBUG_FORCE_BAD_ANSWER=1` (dev only) corrupts the first final answer to exercise the review loop.
+
+## The restaurant scene (Phase 2)
+
+`web/src/scene/` — the scene is a pure function of the event stream; nothing moves unless an event says so.
+
+- `world.ts` — pure reducer: events -> `World` (menu board, plates on the pass, pantry shelf, table, staff).
+- `choreography.ts` — event -> animation beats (e.g. `knowledge.retrieved` = waiter pulls a book labelled with the source).
+  Beats are cosmetic: after each event the scene snaps to the exact world, so a replay can never drift from a live run.
+- `playback.ts` — XState queue: strict `seq` order, catch-up at 2-4x when behind, skip-to-now, replay, reduced motion.
+- `character.ts` — flat-vector characters drawn in PixiJS with the 8 states (idle, walking, carrying, thinking,
+  usingStation, waiting, celebrating, alarmed) behind a `Character` interface. **To use Rive art later**, implement
+  `CharacterFactory` with a Rive state machine (state names map 1:1) and pass it to `SceneController`; nothing else changes.
+- Click a character for its role, tools and live log. The text timeline stays beside the scene. "Reduced motion"
+  follows the OS setting and can be overridden; it applies every event instantly with no swinging or bobbing.

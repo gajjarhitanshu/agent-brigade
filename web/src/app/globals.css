@@ -24,3 +24,6 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* The Pixi canvas draws at a fixed logical size; scale it to its box. */
+.scene-canvas, .scene-canvas canvas { width: 100% !important; height: 100% !important; display: block; }

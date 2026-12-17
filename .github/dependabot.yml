@@ -4,6 +4,10 @@ updates:
     directory: "/backend"
     schedule: { interval: "weekly" }
     open-pull-requests-limit: 5
+    ignore:
+      # PyMuPDF 2.x pulls in pymupdf4llm and pymupdf_layout, which carry no licence metadata (see THIRD_PARTY_LICENSES.md)
+      - dependency-name: "pymupdf"
+        versions: [">=2"]
   - package-ecosystem: "npm"
     directory: "/web"
     schedule: { interval: "weekly" }

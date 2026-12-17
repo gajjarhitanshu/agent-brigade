@@ -16,7 +16,7 @@ test:           ## all tests (no real model is called)
 	cd web && pnpm test
 lint:           ## lint and typecheck
 	cd backend && uv run ruff check .
-	cd web && pnpm lint && pnpm exec tsc --noEmit
+	cd web && pnpm lint && pnpm typecheck
 eval:           ## contract evaluation on the real local models (~25 min)
 	cd backend && uv run python -m app.evals --pack contract_qa
 samples:        ## generate the synthetic sample PDFs to try the app with

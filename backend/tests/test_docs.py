@@ -77,3 +77,14 @@ def test_the_ci_workflow_only_runs_make_targets_that_exist_and_keeps_full_histor
     assert {"lint", "test", "licenses", "audit"} <= called <= targets
     assert "fetch-depth: 0" in ci                      # the audit needs the whole history
     assert "pgvector/pgvector" in ci                   # the tests need a real Postgres with pgvector
+
+
+def test_lint_typechecks_from_a_clean_checkout_by_generating_next_types_first():
+    """CI failed once because `tsc` ran before Next had generated its `LayoutProps` types (they live in the git-ignored .next folder)."""
+    import json
+    assert json.loads(read("web/package.json"))["scripts"]["typecheck"] == "next typegen && tsc --noEmit"
+    assert "pnpm typecheck" in read("Makefile")
+
+
+def test_dependabot_is_told_to_keep_pymupdf_on_1_x():
+    assert re.search(r'dependency-name: "pymupdf"\s+versions: \[">=2"\]', read(".github/dependabot.yml"))

@@ -14,7 +14,7 @@ make test && make lint                  # must pass before you open a pull reque
 - **Real behaviour.** If you touch prompts, retrieval, packs or the review rules, run `make eval` (about 25 minutes, real local models) and put the
   per-question results in the pull request. Many problems only show up on a real model. State honestly what got worse as well as what improved.
 - **Safety checks stay on.** Do not weaken `verify_quotes`, citation or grounding checks to make a number look better.
-- **Style.** `ruff` for Python (config in `backend/pyproject.toml`), `eslint` and `tsc` for the web app. UI strings go in `web/src/i18n.ts`.
+- **Style.** `ruff` for Python (config in `backend/pyproject.toml`), `eslint` and `tsc` (via `pnpm typecheck`, which generates Next's route types first) for the web app. UI strings go in `web/src/i18n.ts`.
 - **Dependencies.** Add one only if needed, and run `make licenses`; the project is AGPL-3.0, so a dependency must be compatible.
 - **Privacy.** Never commit `.env`, documents, keys or personal data. `make audit` scans for them.
 

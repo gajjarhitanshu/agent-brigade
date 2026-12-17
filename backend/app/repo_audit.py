@@ -19,6 +19,8 @@ SECRET_PATTERNS = {
 HOME_PATH = re.compile(r"(?:/Users|/home)/(?!runner\b|user\b|you\b|name\b|me\b|example\b)[A-Za-z][\w.\-]*/")
 EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 EMAIL_OK = re.compile(r"noreply|no-reply|@example\.|@users\.noreply\.github\.com|@anthropic\.com$|@localhost", re.IGNORECASE)
+# the audit and its tests must contain example secrets, paths and emails to prove they are detected
+SELF_EXEMPT = re.compile(r"(^|/)(test_repo_audit|repo_audit)\.py$")
 SKIP_FILES = re.compile(r"(^|/)(pnpm-lock\.yaml|uv\.lock|THIRD_PARTY_LICENSES\.md|LICENSE|.*\.(pdf|jpg|png|ico|svg|woff2?))$")
 MACHINE_EMAIL = re.compile(r"\.(?:local|lan|home|localdomain)$", re.IGNORECASE)
 DOC_EMAILS_OK = re.compile(r"^(?:security|conduct|maintainers)@")
@@ -59,7 +61,7 @@ def audit_repo(root: Path) -> list[Finding]:
     for f in tracked:
         if re.search(r"(^|/)\.env($|\.(?!example))", f):
             findings.append(Finding("FAIL", "an environment file is tracked", f))
-        if SKIP_FILES.search(f):
+        if SKIP_FILES.search(f) or SELF_EXEMPT.search(f):
             continue
         try:
             text = (root / f).read_text(errors="ignore")
@@ -68,11 +70,13 @@ def audit_repo(root: Path) -> list[Finding]:
         findings += scan_text(text, f"file {f}")
     # the whole history: every added line of every commit
     log = _git(root, "log", "--all", "-p", "--no-color", "--format=commit %h", "-U0")
-    sha, seen = "?", set()
+    sha, current, seen = "?", "", set()
     for line in log.splitlines():
         if line.startswith("commit "):
             sha = line.split()[1]
-        elif line.startswith("+") and not line.startswith("+++"):
+        elif line.startswith("diff --git "):
+            current = line.rsplit(" b/", 1)[-1]
+        elif line.startswith("+") and not line.startswith("+++") and not SELF_EXEMPT.search(current):
             for f in scan_text(line[1:], f"history, commit {sha}"):
                 key = (f.what, f.where)
                 if key not in seen:

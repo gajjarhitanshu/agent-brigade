@@ -21,21 +21,22 @@ async def _context(deps: Deps, run_id: uuid.UUID) -> RunCtx:
     return RunCtx(deps=deps, run_id=run_id, pack=pack, question=run.question, docs=docs)
 
 
-async def _fail(deps: Deps, run_id: uuid.UUID, e: Exception) -> None:
+async def _fail(deps: Deps, run_id: uuid.UUID, e: Exception, tokens: int | None = None) -> None:
     msg = str(e) or type(e).__name__
-    await set_status(deps.sessions, run_id, "failed", {"error": msg})
+    await set_status(deps.sessions, run_id, "failed", {"error": msg}, tokens=tokens)
     await deps.bus.emit(run_id, EventType.RUN_FAILED, agent_id="manager", payload={"message": msg})
 
 
 async def run_order(deps: Deps, run_id: uuid.UUID) -> None:
     """Run one order until it needs approval (or fails). Never raises: failures become run.failed."""
+    rc = None
     try:
         rc = await _context(deps, run_id)
         await set_status(deps.sessions, run_id, "running")
         graph = build_graph(rc, deps.checkpointer)
         await graph.ainvoke({"question": rc.question}, config={**CONFIG, "configurable": {"thread_id": str(run_id)}})
     except Exception as e:  # noqa: BLE001 - last line of defence; the UI needs a readable failure
-        await _fail(deps, run_id, e)
+        await _fail(deps, run_id, e, tokens=rc.ledger.total if rc else None)
 
 
 async def resume_order(deps: Deps, run_id: uuid.UUID) -> None:

@@ -32,6 +32,7 @@ class Run(Base):
     status: Mapped[str] = mapped_column(String(30), default="queued")
     document_ids: Mapped[list] = mapped_column(JSONB, default=list)
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # for the daily quota
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

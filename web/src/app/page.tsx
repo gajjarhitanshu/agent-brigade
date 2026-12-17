@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthGate, LogoutButton } from "@/components/AuthGate";
-import { getPacks, placeOrder, type Pack } from "@/lib/api";
+import { getPacks, getUsage, placeOrder, type Pack, type Usage } from "@/lib/api";
+import { usageParts } from "@/lib/usage";
 import { t } from "@/i18n";
 
 export default function Home() {
@@ -18,6 +19,9 @@ function NewOrder() {
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [usage, setUsage] = useState<Usage | null>(null);
+
+  useEffect(() => { getUsage().then(setUsage).catch(() => {}); }, []);
 
   useEffect(() => {
     getPacks()
@@ -67,8 +71,15 @@ function NewOrder() {
             onChange={(e) => setFiles(Array.from(e.target.files ?? []))} className="block w-full text-sm" />
           {files.length > 0 && <p className="mt-1 text-xs text-zinc-500">{files.map((f) => f.name).join(", ")}</p>}
         </label>
+        {usage && (
+          <p className="text-xs text-zinc-500" data-testid="usage">
+            {t.usageToday}: {usageParts(usage).tokens} {t.usageTokens} · {usageParts(usage).orders} {t.usageOrders} ·{" "}
+            {usage.running} {t.usageRunning}, {usage.queued} {t.usageWaiting}
+          </p>
+        )}
+        {usage?.refusal && <p role="alert" data-testid="refusal" className="rounded border border-amber-400 p-2 text-sm">{t.limitReached}. {usage.refusal}</p>}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <button disabled={busy || !packId}
+        <button disabled={busy || !packId || !!usage?.refusal}
           className="rounded bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900">
           {busy ? t.placing : t.placeOrder}
         </button>

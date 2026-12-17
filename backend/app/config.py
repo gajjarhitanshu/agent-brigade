@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     owner_password_hash: str = ""   # set with: uv run python -m app.auth set-password
     session_secret: str = ""
     cookie_secure: bool = False     # True when served over HTTPS
+    max_concurrent_runs: int = 1    # orders running at once; the rest wait in line (one local-model order already uses most of a 16 GB Mac)
+    daily_token_budget: int = 2_000_000
+    daily_order_limit: int = 50
 
 
 settings = Settings()

@@ -43,6 +43,12 @@ export const login = (password: string) =>
 export const logout = () => call("/auth/logout", { method: "POST" });
 export const getPacks = (): Promise<Pack[]> => call("/packs");
 export const getRun = (id: string) => call(`/runs/${id}`);
+
+export type Usage = {
+  day: string; tokens_used: number; token_budget: number; orders_today: number; order_limit: number;
+  running: number; queued: number; max_concurrent: number; resets_in_seconds: number; refusal: string | null;
+};
+export const getUsage = (): Promise<Usage> => call("/usage");
 export const approveRun = (id: string) => call(`/runs/${id}/approve`, { method: "POST" });
 export const eventsUrl = (id: string) => `${API}/runs/${id}/events`;
 

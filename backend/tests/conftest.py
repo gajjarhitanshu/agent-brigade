@@ -26,6 +26,7 @@ def test_database():
     eng = create_engine(TEST_URL)
     with eng.begin() as conn:
         conn.execute(text("create extension if not exists vector"))
+    Base.metadata.drop_all(eng)      # rebuild from the models each session so a new column never hides behind an old test DB
     Base.metadata.create_all(eng)
     yield
     eng.dispose()

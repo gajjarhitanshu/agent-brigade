@@ -189,7 +189,8 @@ def build_graph(rc: RunCtx, checkpointer=None):
                 **({"flagged": True} if unverified else {})}
 
     async def request_approval(state: RunState):
-        await set_status(rc.deps.sessions, rc.run_id, "awaiting_approval")
+        used = sum(v["prompt"] + v["completion"] for v in state.get("spend", {}).values())
+        await set_status(rc.deps.sessions, rc.run_id, "awaiting_approval", tokens=used)   # counts against today's budget even if never approved
         await rc.emit(T.APPROVAL_REQUESTED, "manager", answer=state["final"]["answer"],
                       sources=state["final"]["sources"], flagged=state["flagged"])
         return {"approval_requested_at": time.time()}
@@ -215,7 +216,7 @@ def build_graph(rc: RunCtx, checkpointer=None):
         bill = {"duration_ms": int((time.time() - state["started_at"]) * 1000) - state.get("approval_wait_ms", 0), "tokens": total_tokens,
                 "cost_usd": round(total_cost, 6), "agents": rows}
         result = {**state["final"], "bill": bill, "flagged": state["flagged"]}
-        await set_status(rc.deps.sessions, rc.run_id, "served", result)  # persist before the terminal event
+        await set_status(rc.deps.sessions, rc.run_id, "served", result, tokens=bill["tokens"])  # persist before the terminal event
         await rc.emit(T.ORDER_SERVED, "manager", **result)
         return {"final": result}
 

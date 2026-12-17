@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AuthGate, LogoutButton } from "@/components/AuthGate";
 import { ApiError, EVENT_TYPES, TERMINAL, approveRun, eventsUrl, getMe, getRun, type RunEvent } from "@/lib/api";
+import { waitingText } from "@/lib/usage";
 import { agentColor } from "@/lib/timeline";
 import type { Source } from "@/lib/citations";
 import { AgentPanel } from "@/components/AgentPanel";
@@ -49,6 +50,7 @@ function RunView() {
   const [approving, setApproving] = useState(false);
   const [error, setError] = useState("");
   const [question, setQuestion] = useState("");
+  const [line, setLine] = useState<{ status: string; ahead: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [world, setWorld] = useState<World>(initialWorld());
   const [scene, setScene] = useState<SceneStatus>({ applied: 0, backlog: 0, speed: 1, playing: false });
@@ -58,6 +60,17 @@ function RunView() {
   const controls = useRef<SceneControls | null>(null);
 
   useEffect(() => { getRun(id).then((r) => setQuestion(r.question)).catch(() => {}); }, [id]);
+
+  // Until the first event arrives the order may be waiting in line: ask how many are ahead of it.
+  const started = events.length > 0;
+  useEffect(() => {
+    if (started) return;
+    let live = true;
+    const poll = () => getRun(id).then((r) => { if (live) setLine({ status: r.status, ahead: r.ahead ?? 0 }); }).catch(() => {});
+    poll();
+    const timer = setInterval(poll, 4000);
+    return () => { live = false; clearInterval(timer); };
+  }, [id, started]);
 
   // Replay + live. On reconnect the server replays everything; we de-duplicate by seq.
   useEffect(() => {
@@ -100,6 +113,12 @@ function RunView() {
         {question && <p className="text-sm text-zinc-600 dark:text-zinc-400">{question}</p>}
         <p className="mt-1 text-sm"><span className="text-zinc-500">{t.status}: </span><strong data-testid="status">{status}</strong></p>
       </header>
+
+      {!started && line && waitingText(line.status, line.ahead, { waiting: t.waitingInLine, one: t.orderAhead, many: t.ordersAhead, starting: t.startingNow }) && (
+        <p role="status" data-testid="queue-banner" className="rounded border border-sky-400 p-3 text-sm">
+          {waitingText(line.status, line.ahead, { waiting: t.waitingInLine, one: t.orderAhead, many: t.ordersAhead, starting: t.startingNow })}
+        </p>
+      )}
 
       {pendingApproval && (
         <div className="rounded border border-amber-400 bg-amber-50 p-4 dark:bg-amber-950/30">

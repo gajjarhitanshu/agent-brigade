@@ -541,3 +541,20 @@ async def test_the_marker_typed_inside_a_citation_is_written_plainly_not_rejecte
     _, events, run = await env.go()
     assert not [e for e in events if e.type == T.REVIEW_REJECTED] and not run.result["flagged"]
     assert "- Indemnity NOT FOUND IN THE DOCUMENTS" in run.result["answer"] and "[chunk:NOT FOUND" not in run.result["answer"]
+
+
+# --- token accounting for the daily quota ---
+async def test_tokens_are_recorded_at_the_approval_pause_and_again_when_served(env):
+    run_id, _, run = await env.go(approve=False)
+    paused = run.tokens_used
+    assert run.status == "awaiting_approval" and paused > 0         # counted even if the human never approves
+    await resume_order(env.deps, run_id)
+    run = await get_run(env.deps.sessions, run_id)
+    assert run.status == "served" and run.tokens_used == run.result["bill"]["tokens"] >= paused
+
+
+async def test_a_failed_run_still_counts_the_tokens_it_burned(env):
+    bad = dict(PLAN, tasks=[dict(PLAN["tasks"][0], role="chef")])
+    env.fake.plan_replies = [json.dumps(bad)]
+    _, _, run = await env.go()
+    assert run.status == "failed" and run.tokens_used > 0

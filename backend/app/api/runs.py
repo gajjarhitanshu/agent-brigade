@@ -3,8 +3,10 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.engine.runs import claim_approval, create_run, get_run
 from app.export import build_markdown, build_pdf, filename
+from app.quota import get_usage, queue_ahead
 
 router = APIRouter()
 
@@ -21,9 +23,23 @@ async def list_packs(request: Request):
             for p in request.app.state.deps.packs.values()]
 
 
+async def current_usage(deps):
+    return await get_usage(deps.sessions, token_budget=settings.daily_token_budget, order_limit=settings.daily_order_limit,
+                           max_concurrent=settings.max_concurrent_runs)
+
+
+@router.get("/usage")
+async def usage(request: Request):
+    u = await current_usage(request.app.state.deps)
+    return {**u.__dict__, "refusal": u.refusal()}
+
+
 @router.post("/runs")
 async def create(order: OrderIn, request: Request):
     deps = request.app.state.deps
+    u = await current_usage(deps)
+    if (why := u.refusal()):
+        raise HTTPException(429, why, headers={"Retry-After": str(max(1, u.resets_in_seconds))})
     if order.pack_id not in deps.packs:
         raise HTTPException(404, f"unknown pack '{order.pack_id}'")
     known = {str(d.id) for d in await deps.kb.list_documents()}
@@ -52,7 +68,7 @@ async def get(run_id: uuid.UUID, request: Request):
     if run is None:
         raise HTTPException(404, "run not found")
     return {"id": str(run.id), "status": run.status, "pack_id": run.pack_id, "question": run.question,
-            "result": run.result}
+            "result": run.result, "ahead": await queue_ahead(request.app.state.deps.sessions, run, settings.max_concurrent_runs)}
 
 
 @router.get("/runs/{run_id}/export.{ext}")

@@ -49,3 +49,16 @@ def test_a_machine_name_email_is_a_warning_not_a_failure():
 def test_this_repository_has_no_secrets_or_personal_data_in_files_or_history():
     fails = [f for f in audit_repo(ROOT) if f.level == "FAIL"]
     assert fails == [], "\n".join(f"{f.what} [{f.where}]" for f in fails)
+
+
+def test_only_the_audit_itself_is_exempt_and_other_files_are_still_scanned(tmp_path):
+    import subprocess as sp
+    run = lambda *a: sp.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+    run("init", "-q"); run("config", "user.email", "dev@users.noreply.github.com"); run("config", "user.name", "dev")
+    (tmp_path / "backend" / "tests").mkdir(parents=True)
+    (tmp_path / "backend" / "tests" / "test_repo_audit.py").write_text("p = '/Users/jane/x/'\n")     # exempt
+    (tmp_path / "notes.md").write_text("see /Users/jane/Documents/x/\n")                              # NOT exempt
+    run("add", "-A"); run("commit", "-qm", "c")
+    found = [(f.level, f.where) for f in audit_repo(tmp_path) if f.level == "FAIL"]
+    assert ("FAIL", "file notes.md") in found and not any("test_repo_audit" in w for _, w in found)
+    assert any(w.startswith("history") for _, w in found)                  # the history copy of notes.md is caught too

@@ -89,3 +89,12 @@ describe("event to animation mapping", () => {
     expect(g.beats.some((b) => b.k === "state" && b.actor !== "manager" && b.s === "alarmed")).toBe(true);
   });
 });
+
+describe("stations", () => {
+  it("date_calc walks to the Calendar; unknown tools to the generic station", async () => {
+    const { stationFor } = await import("./layout");
+    expect(stationFor("date_calc").label).toBe("Calendar");
+    expect(stationFor("web_fetch").label).toBe("Station");
+    expect(stationFor("kb_search").label).toBe("Search desk");
+  });
+});

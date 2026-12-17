@@ -26,7 +26,8 @@ export const STATIONS: Record<string, Pt & { label: string }> = {
   pdf_parse: { x: 505, y: 215, label: "PDF station" },
   calculator: { x: 640, y: 215, label: "Calculator" },
   kb_search: { x: 885, y: 240, label: "Search desk" },
-  generic: { x: 770, y: 215, label: "Station" },
+  date_calc: { x: 770, y: 215, label: "Calendar" },
+  generic: { x: 700, y: 268, label: "Station" },
 };
 export const stationFor = (tool: string) => STATIONS[tool] ?? STATIONS.generic;
 

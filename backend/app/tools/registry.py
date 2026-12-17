@@ -7,8 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-# Every tool a pack may name. kb_search is registered in step 6.
-ALL_TOOL_NAMES = {"pdf_parse", "calculator", "kb_search"}
+# Every tool a pack may name.
+ALL_TOOL_NAMES = {"pdf_parse", "calculator", "kb_search", "date_calc"}
 
 
 class ToolError(Exception):

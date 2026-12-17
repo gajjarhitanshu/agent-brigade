@@ -122,3 +122,8 @@ Done: `knowledge/clauses.py` segments PDF text blocks / DOCX paragraphs / TXT pa
 Limits (honest): Word's automatic list numbers are not in the file text, so auto-numbered DOCX clauses are cited by heading text, not number; DOCX has no pages; heading detection is heuristic (tested on synthetic contracts only); scans still unsupported.
 Tests: 154 backend (16 new), web lint/tsc clean. Web upload accepts `.docx`.
 Next: step 4 — `date_calc` tool.
+
+## 2026-12-17 — Phase 3, step 4: `date_calc` tool
+Done: exact date arithmetic the model must not do itself: add/subtract days, weeks, months, years (month-end clamping, leap years), business days (Mon–Fri; public holidays NOT considered and the result says so), signed day difference, weekday. Only unambiguous input formats; `03/07/2025` is refused with an actionable message (a wrong day/month guess would silently shift a legal deadline). Registered, allowed in packs, and gets a "Calendar" station in the scene.
+Tests: 39 new (backend 193 total), web 59.
+Next: step 5 — `verify_quotes` engine feature.

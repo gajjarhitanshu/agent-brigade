@@ -116,3 +116,9 @@ Verified: 20 auth tests; a black-box sweep calls every discovered route unauthen
 Tested with a THROWAWAY password set only in the API process environment; your `.env` has no `OWNER_PASSWORD_HASH` yet, so **you must run `uv run python -m app.auth set-password` before you can log in**.
 Tests: 138 backend, 58 web.
 Next: step 3 — clause-aware chunking + DOCX ingestion.
+
+## 2026-12-17 — Phase 3, step 3: clause-aware chunking + DOCX
+Done: `knowledge/clauses.py` segments PDF text blocks / DOCX paragraphs / TXT paragraphs into clause segments labelled `§12.3 Termination`, `Article IV Fees…` (numbered headings, numbered clause paragraphs inheriting the parent title, ARTICLE/SECTION, DOCX Heading styles; sub-items `(a)` stay inside their clause; a clause continuing on the next page becomes a new segment with the true page; ordinary sentences starting with a number are NOT clauses). PDF parsing now uses PyMuPDF blocks (reading order). DOCX ingestion via `python-docx` (paragraphs + tables in order). Embeddings now get `heading\ntext` (context for short clauses); the STORED chunk text stays verbatim (needed by the quote verifier).
+Limits (honest): Word's automatic list numbers are not in the file text, so auto-numbered DOCX clauses are cited by heading text, not number; DOCX has no pages; heading detection is heuristic (tested on synthetic contracts only); scans still unsupported.
+Tests: 154 backend (16 new), web lint/tsc clean. Web upload accepts `.docx`.
+Next: step 4 — `date_calc` tool.

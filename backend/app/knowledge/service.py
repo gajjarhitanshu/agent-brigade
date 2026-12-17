@@ -17,7 +17,8 @@ DOC_PREFIX, QUERY_PREFIX = "search_document: ", "search_query: "
 EMBED_BATCH = 16
 CANDIDATES = 30
 RRF_K = 60
-MIME = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}
+MIME = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 
 @dataclass
@@ -64,7 +65,8 @@ class KnowledgeBase:
         chunks = chunk_segments(segments)
         vectors: list[list[float]] = []
         for i in range(0, len(chunks), EMBED_BATCH):
-            batch = [DOC_PREFIX + c["text"] for c in chunks[i:i + EMBED_BATCH]]
+            # Embed with the clause heading as context (a short clause alone says little); the STORED text stays verbatim.
+            batch = [DOC_PREFIX + (f"{c['heading']}\n" if c["heading"] else "") + c["text"] for c in chunks[i:i + EMBED_BATCH]]
             vectors += await self.llm.embed(batch)
         if any(len(v) != EMBED_DIM for v in vectors):
             raise IngestError(f"embedding model must return {EMBED_DIM} dimensions")

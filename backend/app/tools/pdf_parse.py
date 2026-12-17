@@ -17,6 +17,15 @@ def parse_pdf(path: Path) -> list[dict]:
         raise ToolError(f"cannot read PDF: {e}") from e
 
 
+def pdf_blocks(path: Path) -> list[tuple[int, str]]:
+    """[(page, block text)] in reading order. Blocks keep paragraphs apart, which clause detection needs."""
+    try:
+        with pymupdf.open(path) as doc:
+            return [(i + 1, b[4].strip()) for i, p in enumerate(doc) for b in p.get_text("blocks", sort=True) if b[6] == 0 and b[4].strip()]
+    except Exception as e:
+        raise ToolError(f"cannot read PDF: {e}") from e
+
+
 class PdfArgs(BaseModel):
     file: str = Field(description="File name of an uploaded PDF")
     first_page: int = Field(1, ge=1)

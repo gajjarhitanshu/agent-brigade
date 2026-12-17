@@ -5,7 +5,7 @@ export const t = {
   question: "Question",
   questionPlaceholder: "What do you want to know from the documents?",
   pack: "Pack",
-  documents: "Documents (PDF, TXT, MD)",
+  documents: "Documents (PDF, DOCX, TXT, MD)",
   placeOrder: "Place order",
   placing: "Placing order…",
   loadingPacks: "Loading packs…",

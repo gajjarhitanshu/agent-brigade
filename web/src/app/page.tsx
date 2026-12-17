@@ -63,7 +63,7 @@ function NewOrder() {
         </label>
         <label className="block">
           <span className="mb-1 block text-sm font-medium">{t.documents}</span>
-          <input type="file" multiple accept=".pdf,.txt,.md"
+          <input type="file" multiple accept=".pdf,.docx,.txt,.md"
             onChange={(e) => setFiles(Array.from(e.target.files ?? []))} className="block w-full text-sm" />
           {files.length > 0 && <p className="mt-1 text-xs text-zinc-500">{files.map((f) => f.name).join(", ")}</p>}
         </label>

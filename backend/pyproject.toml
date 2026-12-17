@@ -1,5 +1,7 @@
 [project]
 name = "restaurant-agents-backend"
+license = "AGPL-3.0-only"
+license-files = ["../LICENSE"]
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,7 +17,7 @@ dependencies = [
     "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
-    "pymupdf>=2.2",
+    "pymupdf>=1.24,<2",
     "python-docx>=1.2.0",
     "pyyaml>=6.0.5",
     "redis>=5.3.1",

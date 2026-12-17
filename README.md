@@ -97,3 +97,10 @@ python3 scripts/verify_local_only.py --pack contract_qa --question "..." backend
   `CharacterFactory` with a Rive state machine (state names map 1:1) and pass it to `SceneController`; nothing else changes.
 - Click a character for its role, tools and live log. The text timeline stays beside the scene. "Reduced motion"
   follows the OS setting and can be overridden; it applies every event instantly with no swinging or bobbing.
+
+## Licence
+
+Copyright (C) 2026 the Restaurant Agents contributors. Licensed under the **GNU Affero General Public License v3.0** (`LICENSE`).
+It depends on PyMuPDF, which is AGPL-3.0 as well; the other dependencies are permissive or LGPL/MPL libraries (`THIRD_PARTY_LICENSES.md`,
+checked by `scripts/check_licenses.py`). If you run a modified copy as a service for other people, the AGPL requires you to offer them your source.
+This is not legal advice.

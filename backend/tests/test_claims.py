@@ -26,3 +26,34 @@ def test_headings_short_lines_and_absences_are_exempt():
 
 def test_every_statement_in_a_cited_unit_is_covered_by_the_unit_citation():
     assert uncited_claims(f"Notice is 60 days. It starts after the first twelve months of the agreement [chunk:{A}].", V) == []
+
+
+import pytest
+
+from app.engine.claims import assumption_phrases, clean_not_found_tags
+
+
+def test_the_marker_inside_a_citation_becomes_plain_text():
+    assert clean_not_found_tags("- Indemnity [chunk:NOT FOUND IN THE DOCUMENTS] and [ chunk : not found in the documents ].") == \
+        "- Indemnity NOT FOUND IN THE DOCUMENTS and NOT FOUND IN THE DOCUMENTS."
+    assert clean_not_found_tags(f"cited [chunk:{A}]") == f"cited [chunk:{A}]"          # real citations are untouched
+
+
+@pytest.mark.parametrize("sentence", [
+    "The end of the term is assumed to be the same as the start date.",
+    "Which is assumed to be 1 March 2025.", "We assume that the term ends in 2027.", "I assume the notice is 90 days.",
+    "Presumably the fee is monthly.", "It is assumed the contract renews.", "This was widely assumed by the parties.",
+    "Assuming that the term ends in 2027, notice is due in 2026.", "The assumption that fees stay flat is not stated.",
+])
+def test_admitted_assumptions_are_detected(sentence):
+    assert assumption_phrases(sentence)
+
+
+@pytest.mark.parametrize("sentence", [
+    "The total is EUR 115,200, assuming no increases.",
+    'The clause says "all liability is assumed by the Supplier" [chunk:x].',
+    "Either party may terminate on 60 days notice.",
+    "The Supplier assumes responsibility for the data",
+])
+def test_legitimate_uses_are_not_flagged(sentence):
+    assert assumption_phrases(sentence) == []

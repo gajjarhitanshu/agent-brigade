@@ -5,7 +5,7 @@ import uuid
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 
-from app.engine.claims import uncited_claims
+from app.engine.claims import assumption_phrases, uncited_claims
 from app.engine.manager import (
     ManagerError,
     Plan,
@@ -120,6 +120,12 @@ def build_graph(rc: RunCtx, checkpointer=None):
             problems = verify_quotes(answer, texts)
             if problems:
                 reason = describe(problems, texts)
+        if reason is None and pack.no_assumptions:
+            guesses = assumption_phrases(answer)
+            if guesses:
+                reason = ("The answer rests on an assumption: " + " | ".join(f'"{g}"' for g in guesses[:2])
+                          + "\nDo not assume. Find the clause that states it (search again), or write NOT FOUND IN THE DOCUMENTS "
+                            "for that point and do not calculate from a guess.")
         if reason is None and pack.cite_every_claim:
             loose = uncited_claims(answer, set(retrieved))
             if loose:
@@ -128,7 +134,8 @@ def build_graph(rc: RunCtx, checkpointer=None):
                           + (f"\n(and {len(loose) - 3} more)" if len(loose) > 3 else "")
                           + "\nCite each statement with a chunk id from the retrieved list, or delete it.")
         if reason:
-            failed = ("quotes_are_verbatim" if reason.startswith("Some quotations") else "every_claim_cited")
+            failed = ("quotes_are_verbatim" if reason.startswith("Some quotations") else
+                      "answers_the_question" if reason.startswith("The answer rests on an assumption") else "every_claim_cited")
             verdict = Review(passed=False, failed_checks=[failed],
                              retry_tasks=[p.final_task], reason=reason)
         else:

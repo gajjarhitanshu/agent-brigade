@@ -2,6 +2,7 @@
 import json
 import time
 
+from app.engine.claims import clean_not_found_tags
 from app.engine.grounding import check_tool_args, extract_dates
 from app.engine.manager import render
 from app.engine.state import RunCtx
@@ -131,6 +132,8 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
     except BudgetExceeded as e:
         if not output:
             raise RuntimeError(f"{agent_id} ({role.id}) ran out of token budget before producing output") from e
+    if rc.pack.allow_not_found:
+        output = clean_not_found_tags(output)
     ms = int((time.monotonic() - t0) * 1000)
     await rc.emit(EventType.TASK_COMPLETED, agent_id, task["id"], role=role.id, output=output[:4000],
                   tokens=usage.total, duration_ms=ms)

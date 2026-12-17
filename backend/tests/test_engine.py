@@ -103,6 +103,11 @@ class ScriptedLLM:
             first = not has_feedback
             if self.writer_cites == "none_first" and first:
                 return reply("Revenue was 40 million dollars.")
+            if self.writer_cites == "assumes_first" and first:
+                return reply(f"Revenue was 40 million dollars, which is assumed to be the 2025 figure [chunk:{real}].")
+            if self.writer_cites in ("assumes_first", "notfound_tag"):
+                tail = "\n- Indemnity [chunk:NOT FOUND IN THE DOCUMENTS]" if self.writer_cites == "notfound_tag" else ""
+                return reply(f"Revenue was 40 million dollars in 2025 [chunk:{real}]." + tail)
             if self.writer_cites == "uncited_claim_first" and first:
                 return reply(f"Revenue was 40 million dollars [chunk:{real}].\nThe company also reported strong growth across many different regions of the world.")
             if self.writer_cites == "uncited_claim_first":
@@ -511,3 +516,28 @@ async def test_grounding_is_off_unless_the_pack_asks_for_it(env):
     _, events, _ = await env.go()
     first = next(e for e in events if e.type == T.TOOL_CALLED and e.task_id == "t2")
     assert first.payload["tool"] == "date_calc" and not first.payload.get("refused")
+
+
+# --- no_assumptions and the NOT FOUND marker typed inside a citation ---
+async def test_an_answer_that_admits_an_assumption_is_rejected_by_code_then_fixed(env):
+    env.deps.packs["demo_research"].no_assumptions = True
+    env.fake.writer_cites = "assumes_first"
+    _, events, run = await env.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 1 and "rests on an assumption" in rej[0].payload["reason"] and rej[0].payload["model"] == "deterministic-check"
+    assert "NOT FOUND IN THE DOCUMENTS" in rej[0].payload["reason"] and run.status == "served" and "assumed" not in run.result["answer"]
+
+
+async def test_assumption_checking_is_off_unless_the_pack_asks(env):
+    env.fake.writer_cites = "assumes_first"
+    _, events, run = await env.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and "assumed" in run.result["answer"]
+
+
+async def test_the_marker_typed_inside_a_citation_is_written_plainly_not_rejected(env):
+    pack = env.deps.packs["demo_research"]
+    pack.allow_not_found = True
+    env.fake.writer_cites = "notfound_tag"
+    _, events, run = await env.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and not run.result["flagged"]
+    assert "- Indemnity NOT FOUND IN THE DOCUMENTS" in run.result["answer"] and "[chunk:NOT FOUND" not in run.result["answer"]

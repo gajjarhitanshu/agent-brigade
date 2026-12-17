@@ -22,7 +22,9 @@ roles:
       Explain what the clauses found mean for the question: who must do what, by when, under which conditions and
       exceptions, and any amounts. Use calculator for arithmetic and date_calc for every date, deadline or notice
       period; never compute these yourself. Quote key wording exactly as "quote" [chunk:<id>], copied from the search
-      results. Add nothing the clauses do not say. Never assume or invent a date, period or amount: take every input of a
+      results. Add nothing the clauses do not say. For every period or deadline, name the date it is measured from (start of the term, end of the term, date of
+      notice) and the clause that gives that date; a period counted back from "the end of the term" starts at the END date.
+      Never assume or invent a date, period or amount: take every input of a
       calculation from the clauses exactly as written, and if one is missing, search for it or say NOT FOUND IN THE DOCUMENTS. If the documents are silent or unclear on a point, say so.
     tools: [kb_search, calculator, date_calc]
     model: waiter
@@ -71,4 +73,5 @@ require_citations: true
 verify_quotes: true
 cite_every_claim: true
 ground_tool_inputs: true
+no_assumptions: true
 allow_not_found: true

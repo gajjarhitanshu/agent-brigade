@@ -100,6 +100,20 @@ async def test_retry_can_be_switched_off_and_a_second_failure_still_surfaces():
     assert len(b2.calls) == 2                                   # one retry, then give up
 
 
+async def test_ollama_models_are_called_at_the_configured_address(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://gpu-box.lan:11434/")
+    b = FakeBackend()
+    await make(b).complete("waiter", [{"role": "user", "content": "x"}])
+    assert b.calls[0][1]["api_base"] == "http://gpu-box.lan:11434"            # trailing slash tidied
+    seen = {}
+
+    async def emb(model, input, api_base):
+        seen["base"] = api_base
+        return NS(data=[{"embedding": [0.0]} for _ in input])
+    await LLM(load_models_config(TEST_MODELS, env=ENV), embed_backend=emb).embed(["a"])
+    assert seen["base"] == "http://gpu-box.lan:11434"
+
+
 async def test_waiter_has_no_fallback_so_error_raises():
     with pytest.raises(RuntimeError, match="all models failed"):
         await make(FakeBackend(fail={"ollama_chat/q"})).complete("waiter", [])
@@ -143,7 +157,7 @@ async def test_run_cap_enforced():
 
 
 async def test_embed():
-    async def emb(model, input):
+    async def emb(model, input, api_base=None):
         assert model == "ollama/emb"
         return NS(data=[{"embedding": [0.1, 0.2]} for _ in input])
     llm = LLM(load_models_config(TEST_MODELS, env=ENV), embed_backend=emb)

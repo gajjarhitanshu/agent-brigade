@@ -1,4 +1,5 @@
 """LLM adapter: role -> model, fallback, token accounting. The backend is injectable (fake in tests)."""
+import os
 import re
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
@@ -50,6 +51,11 @@ class Ledger:
     @property
     def total(self) -> int:
         return sum(u.total for u in self.by_agent.values())
+
+
+def ollama_base() -> str:
+    """Where Ollama listens (OLLAMA_BASE_URL in .env, which load_models_config puts in the environment)."""
+    return os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 
 
 def _default_backend() -> Backend:
@@ -113,6 +119,7 @@ class LLM:
             for attempt in range(1 + max(0, rc.retries)):
                 extra: dict[str, Any] = {}
                 if model.startswith("ollama"):
+                    extra["api_base"] = ollama_base()
                     if rc.num_ctx:
                         extra["num_ctx"] = rc.num_ctx
                     if rc.think is not None:
@@ -152,7 +159,7 @@ class LLM:
     async def embed(self, texts: list[str]) -> list[list[float]]:
         backend = self._embed_backend or _default_embed_backend()
         model = self.config.embeddings["model"]
-        resp = await backend(model=f"ollama/{model}", input=texts)
+        resp = await backend(model=f"ollama/{model}", input=texts, api_base=ollama_base())
         return [d["embedding"] for d in resp.data]
 
     def cost(self, role: str, tokens: int) -> float:

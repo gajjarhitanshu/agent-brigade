@@ -15,9 +15,9 @@ has pnpm && good "pnpm $(pnpm -v)" || miss "pnpm missing" "corepack enable && co
 if has docker && docker info >/dev/null 2>&1; then good "Docker running"; else miss "Docker not running" "install and open Docker Desktop (or start the Docker daemon)"; fi
 docker compose version >/dev/null 2>&1 && good "docker compose available" || miss "docker compose missing" "update Docker Desktop / install the compose plugin"
 has ollama && good "ollama installed" || miss "ollama missing" "install from https://ollama.com (macOS: brew install ollama && brew services start ollama)"
-if curl -s http://localhost:11434/api/tags >/dev/null 2>&1; then
+if curl -s $(ollama_url)/api/tags >/dev/null 2>&1; then
   good "Ollama server running"
-  tags="$(curl -s http://localhost:11434/api/tags)"
+  tags="$(curl -s $(ollama_url)/api/tags)"
   chat="$(env_or LOCAL_CHAT_MODEL ollama_chat/qwen3:8b)"; chat="${chat#*/}"; embed="$(env_or LOCAL_EMBED_MODEL nomic-embed-text)"
   echo "$tags" | grep -q "\"$chat\"" && good "model $chat pulled" || miss "model $chat missing (about 5 GB)" "ollama pull $chat"
   echo "$tags" | grep -q "$embed" && good "model $embed pulled" || miss "model $embed missing" "ollama pull $embed"

@@ -6,6 +6,7 @@ ok()  { printf '✅ %s\n' "$*"; }
 bad() { printf '❌ %s\n   → %s\n' "$1" "$2"; }
 env_get() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | head -1 | cut -d= -f2- ; }
 env_or() { local v; v="$(env_get "$1")"; printf '%s' "${v:-$2}"; }
+ollama_url() { env_or OLLAMA_BASE_URL http://localhost:11434; }
 port_busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 total_ram_gb() {
   if [ "$(uname)" = "Darwin" ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 ))

@@ -13,7 +13,7 @@ for t in git uv node pnpm docker ollama curl; do has "$t" || { bad "$t is not in
 [ "$missing" -eq 0 ] || exit 1
 [[ "$(node -v)" == v22* ]] || { bad "Node 22 needed (found $(node -v))" "macOS: brew install node@22 && brew link --overwrite node@22"; exit 1; }
 docker info >/dev/null 2>&1 || { bad "Docker is not running" "start Docker Desktop, then re-run"; exit 1; }
-curl -s http://localhost:11434/api/tags >/dev/null 2>&1 || { bad "Ollama is not running" "macOS: brew services start ollama   (or: ollama serve)"; exit 1; }
+curl -s $(ollama_url)/api/tags >/dev/null 2>&1 || { bad "Ollama is not running" "macOS: brew services start ollama   (or: ollama serve)"; exit 1; }
 ok "prerequisites present"
 
 say "2/6 Configuration (.env)"
@@ -36,7 +36,7 @@ ok "Postgres (pgvector) and Redis are up, on 127.0.0.1 only"
 say "4/6 Local models (Ollama)"
 chat="$(env_or LOCAL_CHAT_MODEL ollama_chat/qwen3:8b)"; chat="${chat#*/}"; embed="$(env_or LOCAL_EMBED_MODEL nomic-embed-text)"
 if [ "$SKIP_MODELS" -eq 1 ]; then say "   skipped (--skip-models)"; else
-  tags="$(curl -s http://localhost:11434/api/tags)"
+  tags="$(curl -s $(ollama_url)/api/tags)"
   for m in "$chat" "$embed"; do
     if echo "$tags" | grep -q "\"$m\"\|\"$m:latest\""; then ok "$m already pulled"; continue; fi
     if [ "$YES" -eq 0 ]; then printf '   Download %s now (several GB)? [y/N] ' "$m"; read -r ans; [ "${ans:-n}" = "y" ] || { say "   skipped: run 'ollama pull $m' later"; continue; }; fi

@@ -1,105 +1,99 @@
 # Restaurant Agents
 
-A multi-agent orchestrator. A **manager** plans an "order", hires **waiters** (sub-agents) from a **pack**, reviews
-their work, asks a human for approval, and serves a cited answer with a bill. Every step is an event, streamed over
-SSE. Free tools only: local models via Ollama plus the Gemini free tier. See `DEVELOP.md` for the full plan and
-`PROGRESS.md` for the build log.
+A private, local-first **multi-agent question-answering system** with a restaurant on screen. You hand a **manager** a question and some documents.
+It plans the work, hires **waiters** (sub-agents) to read, search and calculate, checks everything they bring back against strict rules, asks
+**you** to approve, and then serves a cited answer with a bill. Everything runs on your own computer with free, local models. **No document
+ever leaves your machine.**
 
-Phase 1 (engine + plain text timeline) and Phase 2 (the animated restaurant scene) are built.
+![The manager carries the dish to the table and waits for your approval](docs/phase2-awaiting-approval.jpg)
 
-![The manager carries the dish to the table and waits for approval](docs/phase2-awaiting-approval.jpg)
+- **Cited answers.** Every statement points to a clause and page in your documents. Quotations are checked by code, word for word.
+- **A watchable kitchen.** A 2D scene replays every event as it happens (plan, hiring, tool use, review, approval) beside a plain-text timeline.
+- **Private by design.** Local models through Ollama, a database that listens on `127.0.0.1` only, one owner password, no cloud tracing.
+- **Packs.** A use case is a YAML file (roles, tools, review rules). Included: *Contract and policy Q&A* and a generic *Research* demo.
+- **Free.** No paid service anywhere.
 
-## Prerequisites
+## What this is not
+- **Not legal advice.** Contract answers end with "This is an automated summary, not legal advice." An 8B local model can misread a clause even
+  when its quotation is exactly right. The checks catch fabrication, not misunderstanding. Always open the cited clauses.
+- **Not fast.** One order takes roughly 2 to 6 minutes on a 16 GB laptop, because the models run locally.
+- **Not multi-user.** One owner per copy. Run your own copy; do not expose it to the internet (see [SECURITY.md](SECURITY.md)).
+- Scanned PDFs (images) are not supported. Word files work; Word's automatic list numbers are not visible, so those clauses are cited by heading.
 
-`./scripts/check_setup.sh` verifies the machine (uv, Node 22, pnpm, Docker, Ollama and its models, `.env`).
-Copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` and `GEMINI_MODEL` (never commit `.env`).
+## Requirements
+Tested on **macOS (Apple silicon, 16 GB RAM)**. Linux should work but is untested. Windows is not supported.
 
-## Run it
+| Need | Why | Install |
+|---|---|---|
+| [Docker](https://www.docker.com/products/docker-desktop/) | Postgres (pgvector) and Redis | Docker Desktop |
+| [Ollama](https://ollama.com) | the local models (about 5.5 GB download) | `brew install ollama && brew services start ollama` |
+| [uv](https://docs.astral.sh/uv/) | Python 3.12 and the backend | `brew install uv` |
+| Node 22 and pnpm | the web app | `brew install node@22`, then `corepack enable` |
 
-First time only: choose the owner password (prompted, never shown; stored hashed in `.env`).
+About 20 GB of free disk and 16 GB of RAM. `make check` tells you what is missing and the exact command to fix it.
 
+## Quick start
 ```bash
-cd backend && uv run python -m app.auth set-password
+git clone <this repository's URL> restaurant-agents && cd restaurant-agents
+./scripts/setup.sh     # checks, creates .env, starts Docker services, pulls the models, installs everything, asks you for an owner password
+make dev               # starts the API, the worker and the web app in the background
 ```
+Open **http://localhost:3000**, sign in with the password you chose, pick a pack, attach documents (PDF, DOCX, TXT, MD), ask a question, watch the
+restaurant, and approve the answer when the manager asks. Download it as Markdown or PDF from the result page.
 
-Until that is done every API route answers 401 and the login page says auth is not set up. Everything listens on
-`127.0.0.1` only (API, web, Postgres, Redis, Ollama).
+No documents handy? `make samples` writes invented sample contracts and reports to `backend/samples/`. Try *"How many days' written notice is
+needed to terminate the Northwind services agreement for convenience?"* with `northwind_msa.pdf`.
 
+`make stop` stops the app (Docker and Ollama keep running). `make help` lists every command. Logs are in `logs/`.
+
+## Configuration (`.env`)
+`./scripts/setup.sh` creates `.env` from `.env.example`. The file is readable only by you and is never committed.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LOCAL_CHAT_MODEL` / `LOCAL_EMBED_MODEL` | `ollama_chat/qwen3:8b` / `nomic-embed-text` | the local models. Do not use models larger than your RAM allows |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | where Ollama listens (only point it at a machine you trust) |
+| `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`, `WEB_PORT` | 5432, 6379, 8000, 3000 | change these to run a second copy beside the first |
+| `MAX_CONCURRENT_RUNS` | 1 | orders running at once; the rest wait in line ("2 orders ahead of yours") |
+| `DAILY_TOKEN_BUDGET`, `DAILY_ORDER_LIMIT` | 2,000,000 / 50 | per-day allowance (UTC days). Orders beyond it are refused with the reset time |
+| `OWNER_PASSWORD_HASH`, `SESSION_SECRET` | set by `make password` | login. Never edit by hand |
+| `ALLOW_CLOUD_TRACING` | unset | Langfuse Cloud would receive your document text; keys alone do **not** turn it on |
+
+Models per role live in `config/models.yaml` (the shipped file is local-only). Run **one** worker: each worker process has its own queue.
+
+## How it works
+```
+upload -> parse -> clause-aware chunks -> embed (nomic-embed-text) -> pgvector + full-text index
+order  -> Arq job (waits its turn) -> LangGraph:
+   intake -> plan (manager) -> hire -> waiters work in parallel -> review (manager + code checks)
+          -> assemble -> pause for your approval -> serve (answer, sources, bill)
+every step is an event, streamed over SSE; the page replays them, so a reload loses nothing
+```
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The packs are in `packs/`; a pack can switch on code-level safeguards:
+`require_citations`, `verify_quotes` (quotes must appear word for word in the cited clause), `cite_every_claim`, `ground_tool_inputs`
+(dates and amounts fed to a calculation must come from the documents), `no_assumptions`, `allow_not_found`.
+
+## Develop
 ```bash
-docker compose up -d                                   # Postgres (pgvector) + Redis
-cd backend && uv sync && uv run alembic upgrade head   # first time only
-uv run fastapi dev                                     # API on :8000
-uv run arq app.worker.WorkerSettings                   # worker (separate terminal)
-cd ../web && pnpm install && pnpm dev                  # UI on :3000 (separate terminal)
+make test      # backend and web tests (no real model is called)
+make lint      # ruff, eslint, tsc
+make eval      # the contract evaluation on the real local models, about 25 minutes
+make licenses  # dependency licence check      make audit   # secrets and personal data scan
 ```
+See [CONTRIBUTING.md](CONTRIBUTING.md). The build history, including what went wrong and why, is in [PROGRESS.md](PROGRESS.md) and `docs/PHASE*.md`.
 
-Open http://localhost:3000, pick a pack, ask a question, attach PDF/TXT/MD files, place the order, and approve
-the answer when the manager asks.
-
-## Test and evaluate
-
-```bash
-cd web && pnpm test            # scene logic: world reducer, choreography, XState playback, on real event logs
-cd ../backend
-uv run pytest                    # fake LLM, throwaway test database; never calls a real model
-uv run python -m app.evals       # REAL models: 5 questions over 3 sample PDFs, graded per checklist item
-uv run python -m app.evals --only 2 --strict
-```
-
-The sample PDFs are synthetic (invented facts, generated by `app/evals/samples.py`; nothing is downloaded).
-
-## How it fits together
-
-```
-POST /documents  -> parse -> chunk -> embed (nomic-embed-text) -> pgvector + tsvector
-POST /runs       -> Arq job -> LangGraph:
-   intake -> plan (manager) -> hire -> dispatch <-> waiters (parallel) -> review (manager)
-          -> assemble -> approval (pause) -> serve
-GET  /runs/{id}/events?after=N   SSE: replays stored events, then live ones (reload-safe)
-POST /runs/{id}/approve          resumes the paused run
-```
-
-- `config/models.yaml` — model per role (manager: Gemini with local fallback; waiter: local `qwen3:8b`).
-- `packs/*.yaml` — a use case: roles, tools, review checklist. `require_citations: true` forces a
-  `kb_search` task upstream of the answer and rejects any `[chunk:<id>]` that was not retrieved.
-- `verify_quotes: true` makes code (not the model) check that every `"quoted"` passage cited as `[chunk:<id>]` appears word for word in that chunk;
-  failures are rejected with the real text, and a quote that stays wrong is served flagged and visibly marked `UNVERIFIED`.
-- A served run can be downloaded as Markdown or PDF (`GET /runs/{id}/export.md|pdf`, login required): question, answer with numbered
-  citations, a sources table (document, clause, page, chunk id), the review history, the bill, models used and the pack's disclaimer.
-- Langfuse tracing is optional: set the `LANGFUSE_*` keys and `uv sync --extra tracing`.
-- `ENGINE_DEBUG_FORCE_BAD_ANSWER=1` (dev only) corrupts the first final answer to exercise the review loop.
-
-## Contract and policy Q&A (Phase 3)
-
-`packs/contract_qa.yaml`, fully local (`config/models.yaml` has no hosted model). Upload PDF, DOCX, TXT or MD (scans are not supported),
-ask a question, approve, then read the answer with numbered citations to clause and page, or download it as Markdown or PDF.
-Every answer ends with: "This is an automated summary, not legal advice."
-
-Code-level safeguards (pack flags, all on for this pack): `require_citations`, `verify_quotes` (quotes must be word for word in the
-cited clause), `cite_every_claim`, `ground_tool_inputs` (dates and amounts fed to `date_calc` / `calculator` must appear in the
-documents), `no_assumptions`, `allow_not_found`. They catch fabrication; they cannot catch a wrong interpretation. Read the sources.
-
-```bash
-cd backend && uv run python -m app.evals --pack contract_qa   # 8 questions over 3 synthetic contracts, real local models, ~25 min
-python3 scripts/verify_local_only.py --pack contract_qa --question "..." backend/samples/contracts/*.pdf   # network-connection proof
-```
-
-## The restaurant scene (Phase 2)
-
-`web/src/scene/` — the scene is a pure function of the event stream; nothing moves unless an event says so.
-
-- `world.ts` — pure reducer: events -> `World` (menu board, plates on the pass, pantry shelf, table, staff).
-- `choreography.ts` — event -> animation beats (e.g. `knowledge.retrieved` = waiter pulls a book labelled with the source).
-  Beats are cosmetic: after each event the scene snaps to the exact world, so a replay can never drift from a live run.
-- `playback.ts` — XState queue: strict `seq` order, catch-up at 2-4x when behind, skip-to-now, replay, reduced motion.
-- `character.ts` — flat-vector characters drawn in PixiJS with the 8 states (idle, walking, carrying, thinking,
-  usingStation, waiting, celebrating, alarmed) behind a `Character` interface. **To use Rive art later**, implement
-  `CharacterFactory` with a Rive state machine (state names map 1:1) and pass it to `SceneController`; nothing else changes.
-- Click a character for its role, tools and live log. The text timeline stays beside the scene. "Reduced motion"
-  follows the OS setting and can be overridden; it applies every event instantly with no swinging or bobbing.
+## Troubleshooting
+| Symptom | Fix |
+|---|---|
+| Login says *auth is not set up* | `make password`, then `make stop && make dev` |
+| `make check` says Ollama is not running | `brew services start ollama` (or `ollama serve`) |
+| An order never starts | another order may be running: the page says how many are ahead of yours |
+| "Daily limit reached" | raise `DAILY_ORDER_LIMIT` / `DAILY_TOKEN_BUDGET` in `.env` or wait for 00:00 UTC |
+| Answers are slow or time out | close other heavy apps; the 8B model wants about 16 GB RAM |
+| An answer is **flagged** | the manager could not verify it after its retries. Read the cited clauses yourself; any unverifiable quotation is marked `UNVERIFIED` |
+| Port already in use | change `API_PORT` / `WEB_PORT` / `POSTGRES_PORT` / `REDIS_PORT` in `.env` |
 
 ## Licence
-
 Copyright (C) 2026 the Restaurant Agents contributors. Licensed under the **GNU Affero General Public License v3.0** (`LICENSE`).
 It depends on PyMuPDF, which is AGPL-3.0 as well; the other dependencies are permissive or LGPL/MPL libraries (`THIRD_PARTY_LICENSES.md`,
 checked by `scripts/check_licenses.py`). If you run a modified copy as a service for other people, the AGPL requires you to offer them your source.

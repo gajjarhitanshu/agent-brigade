@@ -60,7 +60,7 @@ def fake_embed_backend():
 
     calls = []
 
-    async def embed(model, input):
+    async def embed(model, input, api_base=None):
         calls.append(list(input))
         out = []
         for t in input:

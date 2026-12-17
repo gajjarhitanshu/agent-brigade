@@ -98,3 +98,7 @@ Built (`web/src/scene`, `web/src/components`): pure world reducer, event→beats
 - Layout checked in the ~800–1300 px browser pane only; not tuned for phones. Tiny text in the canvas at small widths.
 - No sound. Eight states are procedural poses, not hand-animated.
 - Phase 3 not started: first real use-case pack, export, simple auth.
+
+## 2026-12-17 — Phase 3 planned (not started)
+User approved Phase 2 and chose for Phase 3: policy & contract Q&A, export as Markdown + PDF, single-owner auth, **everything local** (manager moves to local qwen3:8b; Langfuse Cloud must stay off). Detailed plan and five open questions: `docs/PHASE3.md`. Verified before planning: PyMuPDF `Story` makes PDFs with no new dependency; stdlib scrypt works for the owner password.
+Note: `DEVELOP.md` is referenced by README/PROGRESS but was never added to the repo (it only existed as pasted text); the user may want to add it.

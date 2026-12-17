@@ -19,6 +19,7 @@ class Pack(BaseModel):
     review_checklist: list[str] = Field(min_length=1)
     output_template: str
     require_citations: bool = False  # final answer must cite retrieved chunks; plan must use kb_search
+    verify_quotes: bool = False      # every "quoted" passage [chunk:id] must appear word for word in that chunk
 
     @field_validator("review_checklist")
     @classmethod

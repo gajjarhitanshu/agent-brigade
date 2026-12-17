@@ -9,6 +9,8 @@ from app.llm.adapter import BudgetExceeded, Usage
 
 MAX_STEPS = 6
 MAX_LISTED_CHUNKS = 20
+MAX_QUOTED_CHUNKS = 10
+MAX_CHUNK_TEXT_CHARS = 1500
 TOOL_RESULT_CHARS = 12_000
 
 
@@ -22,9 +24,18 @@ def _args(raw) -> dict:
         return {}
 
 
+def _where(c: dict) -> str:
+    return ", ".join(x for x in (c["document"], c.get("heading"), f"page {c['page']}" if c.get("page") else None) if x)
+
+
 def chunk_list(chunks: dict) -> str:
-    return "\n".join(f"- {cid} ({c['document']}" + (f", page {c['page']}" if c.get("page") else "") + ")"
-                     for cid, c in list(chunks.items())[:MAX_LISTED_CHUNKS])
+    return "\n".join(f"- {cid} ({_where(c)})" for cid, c in list(chunks.items())[:MAX_LISTED_CHUNKS])
+
+
+def chunk_texts(chunks: dict) -> str:
+    """The exact text of retrieved chunks, so a writer can quote word for word instead of from memory."""
+    return "\n\n".join(f"[chunk:{cid}] ({_where(c)})\n{c.get('text', '')[:MAX_CHUNK_TEXT_CHARS]}"
+                       for cid, c in list(chunks.items())[:MAX_QUOTED_CHUNKS])
 
 
 def build_user_message(rc: RunCtx, task: dict, upstream: dict[str, str], previous: str | None,
@@ -35,6 +46,9 @@ def build_user_message(rc: RunCtx, task: dict, upstream: dict[str, str], previou
     if chunks:
         parts.append("Knowledge-base chunks retrieved so far. These are the ONLY valid citations, written as "
                      "[chunk:<id>] with the full id:\n" + chunk_list(chunks))
+        if rc.pack.verify_quotes:
+            parts.append("Exact text of those chunks. Any quotation must be copied from here WORD FOR WORD, "
+                         "as \"quote\" [chunk:<id>]; otherwise paraphrase without quotation marks:\n\n" + chunk_texts(chunks))
     if feedback:
         parts.append(f"Your previous attempt was rejected.\nPrevious attempt:\n{previous or ''}\n\n"
                      f"Reviewer feedback: {feedback}\nFix these problems.")
@@ -86,8 +100,8 @@ async def run_task(rc: RunCtx, *, task: dict, agent_id: str, upstream: dict[str,
                 out = await rc.deps.registry.call(c["name"], args, rc.tool_ctx, allowed=role.tools)
                 if c["name"] == "kb_search" and "result" in out:
                     chunks = [{k: h[k] for k in ("chunk_id", "document", "page", "heading")} for h in out["result"]]
-                    retrieved.update({h["chunk_id"]: {"document": h["document"], "page": h["page"],
-                                                      "heading": h["heading"]} for h in chunks})
+                    retrieved.update({h["chunk_id"]: {"document": h["document"], "page": h["page"], "heading": h["heading"],
+                                                      "text": h["text"]} for h in out["result"]})
                     await rc.emit(EventType.KNOWLEDGE_RETRIEVED, agent_id, task["id"],
                                   query=args.get("query", ""), chunks=chunks)
                 messages.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}",

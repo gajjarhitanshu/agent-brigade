@@ -84,6 +84,10 @@ class ScriptedLLM:
             first = not has_feedback
             if self.writer_cites == "none_first" and first:
                 return reply("Revenue was 40 million dollars.")
+            if self.writer_cites in ("bad_quote_first", "bad_quote_always") and (first or self.writer_cites == "bad_quote_always"):
+                return reply(f'The report says "Revenue shrank to 40 million dollars in 2025" [chunk:{real}].')
+            if self.writer_cites in ("bad_quote_first", "bad_quote_always", "good_quote"):
+                return reply(f'The report says "Revenue grew to 40 million dollars in 2025" [chunk:{real}].')
             cite = {"bad_first": str(uuid.uuid4()), "numeric_first": "2"}.get(self.writer_cites if first else "", real)
             return reply(f"Revenue was 40 million dollars [chunk:{cite}]")
         return reply("No problems found.")
@@ -353,3 +357,52 @@ async def test_fallback_reason_is_recorded(env):
     _, events, _ = await env.go()
     plan_ev = next(e for e in events if e.type == T.PLAN_CREATED)
     assert "401 invalid api key" in plan_ev.payload["fallback_reason"]
+
+
+# --- verify_quotes ---
+@pytest.fixture
+def quoting(env):
+    env.deps.packs["demo_research"].verify_quotes = True
+    return env
+
+
+async def test_misquote_is_rejected_by_code_with_the_real_text_then_fixed(quoting):
+    quoting.fake.writer_cites = "bad_quote_first"
+    _, events, run = await quoting.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 1 and rej[0].payload["failed_checks"] == ["quotes_are_verbatim"]
+    assert rej[0].payload["model"] == "deterministic-check" and quoting.fake.review_calls == 1
+    assert "Revenue shrank" in rej[0].payload["reason"] and "Revenue grew to 40 million dollars" in rej[0].payload["reason"]
+    assert run.status == "served" and not run.result["flagged"] and run.result["unverified_quotes"] == 0
+    assert '"Revenue grew to 40 million dollars in 2025"' in run.result["answer"]
+
+
+async def test_a_quote_that_stays_wrong_is_served_flagged_and_visibly_marked(quoting):
+    quoting.fake.writer_cites = "bad_quote_always"
+    quoting.fake.review_mode = "pass"
+    _, events, run = await quoting.go()
+    rej = [e for e in events if e.type == T.REVIEW_REJECTED]
+    assert len(rej) == 3 and rej[-1].payload["giving_up"]
+    ans = run.result["answer"]
+    assert run.result["flagged"] is True and run.result["unverified_quotes"] == 1
+    assert "UNVERIFIED QUOTE" in ans
+    assert '"Revenue shrank to 40 million dollars in 2025"' not in ans      # never shown as a plain quotation
+
+
+async def test_correct_quote_passes_without_flagging(quoting):
+    quoting.fake.writer_cites = "good_quote"
+    _, events, run = await quoting.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and run.status == "served" and not run.result["flagged"]
+
+
+async def test_writer_is_shown_the_exact_clause_text_only_when_quotes_are_verified(quoting, env):
+    await quoting.go()
+    first = quoting.fake.writer_users[0]
+    assert "Exact text of those chunks" in first and "Revenue grew to 40 million dollars in 2025" in first
+
+
+async def test_quote_checking_is_off_unless_the_pack_asks_for_it(env):
+    env.fake.writer_cites = "bad_quote_first"
+    _, events, run = await env.go()
+    assert not [e for e in events if e.type == T.REVIEW_REJECTED] and run.result["unverified_quotes"] == 0
+    assert "Exact text of those chunks" not in env.fake.writer_users[0]

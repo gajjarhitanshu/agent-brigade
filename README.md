@@ -62,6 +62,8 @@ POST /runs/{id}/approve          resumes the paused run
 - `config/models.yaml` — model per role (manager: Gemini with local fallback; waiter: local `qwen3:8b`).
 - `packs/*.yaml` — a use case: roles, tools, review checklist. `require_citations: true` forces a
   `kb_search` task upstream of the answer and rejects any `[chunk:<id>]` that was not retrieved.
+- `verify_quotes: true` makes code (not the model) check that every `"quoted"` passage cited as `[chunk:<id>]` appears word for word in that chunk;
+  failures are rejected with the real text, and a quote that stays wrong is served flagged and visibly marked `UNVERIFIED`.
 - Langfuse tracing is optional: set the `LANGFUSE_*` keys and `uv sync --extra tracing`.
 - `ENGINE_DEBUG_FORCE_BAD_ANSWER=1` (dev only) corrupts the first final answer to exercise the review loop.
 

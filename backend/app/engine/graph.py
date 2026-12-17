@@ -13,6 +13,7 @@ from app.engine.manager import (
     render,
     validate_plan,
 )
+from app.engine.quotes import describe, mark_unverified, verify_quotes
 from app.engine.runs import set_status
 from app.engine.state import RunCtx, RunState, cited_ids
 from app.engine.waiter import chunk_list, run_task
@@ -112,9 +113,15 @@ def build_graph(rc: RunCtx, checkpointer=None):
         elif pack.require_citations and not cites:
             reason = ("The answer has no citations. Cite every claim as [chunk:<id>], using these valid ids:\n"
                       + chunk_list(retrieved))
+        elif pack.verify_quotes:
+            texts = {cid: c.get("text", "") for cid, c in retrieved.items()}
+            problems = verify_quotes(answer, texts)
+            if problems:
+                reason = describe(problems, texts)
         if reason:
-            verdict = Review(passed=False, failed_checks=["every_claim_cited"], retry_tasks=[p.final_task],
-                             reason=reason)
+            quote_issue = reason.startswith("Some quotations")
+            verdict = Review(passed=False, failed_checks=["quotes_are_verbatim" if quote_issue else "every_claim_cited"],
+                             retry_tasks=[p.final_task], reason=reason)
         else:
             others = "\n".join(f"[{k}] {v['output'][:OTHERS_CHARS]}" for k, v in results.items()
                                if k != p.final_task) or "(none)"
@@ -149,13 +156,18 @@ def build_graph(rc: RunCtx, checkpointer=None):
     async def assemble(state: RunState):
         p, retrieved = plan_of(state), state.get("retrieved", {})
         answer = state["results"][p.final_task]["output"]
+        unverified = []
+        if pack.verify_quotes:   # safety net: whatever the review decided, a failed quote is never served as a real quotation
+            unverified = verify_quotes(answer, {cid: c.get("text", "") for cid, c in retrieved.items()})
+            answer = mark_unverified(answer, unverified)
         cited = [c for c in cited_ids(answer) if c in retrieved]
         sources = [{"chunk_id": c, **retrieved[c]} for c in cited]
         template = (rc.deps.templates_dir / pack.output_template).read_text()
         rendered = template.replace("{{ answer }}", answer).replace(
             "{{ sources }}", "\n".join(f"- {s['document']}" + (f", page {s['page']}" if s["page"] else "")
                                        + f" [chunk:{s['chunk_id']}]" for s in sources) or "(no sources cited)")
-        return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources}}
+        return {"final": {"answer": rendered, "raw_answer": answer, "sources": sources, "unverified_quotes": len(unverified)},
+                **({"flagged": True} if unverified else {})}
 
     async def request_approval(state: RunState):
         await set_status(rc.deps.sessions, rc.run_id, "awaiting_approval")

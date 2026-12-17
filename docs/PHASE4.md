@@ -26,7 +26,7 @@ shared household or office machine behaves. Real multi-user accounts are a later
 - **Licence** (section 7, question 1). Mind PyMuPDF: it is AGPL-3.0 (or paid commercial), so it constrains which licence the project can carry.
 - `NOTICE`/third-party licence table, checked by a script that lists every dependency's licence and fails on an unknown or non-permissive one.
 - **Secrets and personal data audit** of the whole history, not only the current files. Done once now: no keys, passwords or private paths found.
-  Repeated as a test before release. One finding: commits are authored `Hitanshu <<machine-email-removed>>`. That shows your first name and
+  Repeated as a test before release. One finding: commits are authored with your first name and a machine-name email (not a real address). That shows your first name and
   your Mac's name publicly. History can be rewritten to a GitHub no-reply identity if you want (your call; rewriting history is destructive and I'll ask first).
 - `SECURITY.md` (how to report problems; what "local-only" does and does not promise), `CONTRIBUTING.md`, issue and PR templates, a short `CODE_OF_CONDUCT.md`.
 - A prominent **"what this is not"** section: not legal advice, an 8B local model can misread a clause even when its quote is exact, orders take minutes.

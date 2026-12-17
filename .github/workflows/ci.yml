@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:          # the tests need a real Postgres with pgvector; no model, Ollama or Redis is needed
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agents
+          POSTGRES_PASSWORD: agents
+          POSTGRES_DB: agents
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agents"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # `make audit` scans the whole git history for secrets and personal data
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install
+        run: |
+          cd backend && uv sync --frozen
+          cd ../web && pnpm install --frozen-lockfile
+      # The same commands you run locally. The model-dependent evaluation (`make eval`) cannot run in CI.
+      - run: make lint
+      - run: make test
+      - run: make licenses
+      - run: make audit

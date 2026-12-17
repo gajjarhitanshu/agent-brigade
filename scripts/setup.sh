@@ -45,8 +45,14 @@ if [ "$SKIP_MODELS" -eq 1 ]; then say "   skipped (--skip-models)"; else
 fi
 
 say "5/6 Dependencies and database schema"
-( cd backend && uv sync -q && uv run alembic upgrade head >/dev/null 2>&1 ) && ok "backend ready, database migrated"
-( cd web && pnpm install --silent ) && ok "web ready"
+if ! ( cd backend && uv sync -q ); then bad "installing the backend dependencies failed" "read the error above, fix it, and re-run ./scripts/setup.sh"; exit 1; fi
+if ! out="$(cd backend && uv run alembic upgrade head 2>&1)"; then
+  printf '%s\n' "$out" | tail -15
+  bad "the database migration failed" "is Postgres up and DATABASE_URL in .env correct? (make check)"; exit 1
+fi
+ok "backend ready, database migrated"
+if ! ( cd web && pnpm install --silent ); then bad "installing the web dependencies failed" "read the error above and re-run"; exit 1; fi
+ok "web ready"
 
 say "6/6 Owner password"
 if grep -qE '^OWNER_PASSWORD_HASH=scrypt:' .env; then ok "already set"

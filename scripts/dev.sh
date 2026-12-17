@@ -10,7 +10,7 @@ if any_alive; then echo "Already running (see logs/pids). Run ./scripts/stop.sh 
 : > "$PIDS"
 API_PORT="$(env_or API_PORT 8000)"; WEB_PORT="$(env_or WEB_PORT 3000)"
 docker compose up -d --wait postgres redis >/dev/null
-( cd backend && uv run alembic upgrade head >/dev/null 2>&1 )
+if ! out="$(cd backend && uv run alembic upgrade head 2>&1)"; then printf '%s\n' "$out" | tail -12; bad "database migration failed" "see above; check DATABASE_URL in .env"; exit 1; fi
 grep -qE '^OWNER_PASSWORD_HASH=scrypt:' .env || echo "⚠️  No owner password yet: run 'make password' or you cannot log in."
 
 start() { # name, dir, command...

@@ -68,3 +68,12 @@ def test_community_files_exist():
     for p in ("LICENSE", "SECURITY.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", ".github/PULL_REQUEST_TEMPLATE.md",
               ".github/ISSUE_TEMPLATE/bug_report.md", ".github/ISSUE_TEMPLATE/feature_request.md", "docs/ARCHITECTURE.md"):
         assert (ROOT / p).exists(), p
+
+
+def test_the_ci_workflow_only_runs_make_targets_that_exist_and_keeps_full_history():
+    ci = read(".github/workflows/ci.yml")
+    targets = set(re.findall(r"^([a-z]+):", read("Makefile"), re.MULTILINE))
+    called = set(re.findall(r"run: make ([a-z]+)", ci))
+    assert {"lint", "test", "licenses", "audit"} <= called <= targets
+    assert "fetch-depth: 0" in ci                      # the audit needs the whole history
+    assert "pgvector/pgvector" in ci                   # the tests need a real Postgres with pgvector

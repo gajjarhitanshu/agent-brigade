@@ -47,6 +47,18 @@ def load_pack(path: Path, *, models: ModelsConfig, known_tools: set[str] = BUILT
     return pack
 
 
+def pack_files(packs_dir: Path = PACKS_DIR) -> list[Path]:
+    """packs/*.yaml and packs/community/*.yaml. Files starting with "_" (templates) are ignored."""
+    root = Path(packs_dir)
+    found = sorted([*root.glob("*.yaml"), *(root / "community").glob("*.yaml")])
+    return [p for p in found if not p.name.startswith("_")]
+
+
 def load_all(models: ModelsConfig, packs_dir: Path = PACKS_DIR, **kw) -> dict[str, Pack]:
-    packs = [load_pack(p, models=models, **kw) for p in sorted(Path(packs_dir).glob("*.yaml"))]
-    return {p.id: p for p in packs}
+    packs: dict[str, Pack] = {}
+    for path in pack_files(packs_dir):
+        pack = load_pack(path, models=models, **kw)
+        if pack.id in packs:
+            raise PackError(f"{path.name}: pack id '{pack.id}' is already used by another pack file")
+        packs[pack.id] = pack
+    return packs

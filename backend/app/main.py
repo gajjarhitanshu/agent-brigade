@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 
 # Private app: no public API docs/schema. Every router except /health and /auth/* requires the owner session.
-app = FastAPI(title="Restaurant Agents", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Brigade", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.web_origin], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 owner = [Depends(require_owner)]

@@ -1,5 +1,5 @@
 [project]
-name = "restaurant-agents-backend"
+name = "agent-brigade-backend"
 license = "AGPL-3.0-only"
 license-files = ["../LICENSE"]
 version = "0.1.0"

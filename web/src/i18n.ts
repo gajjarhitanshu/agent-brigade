@@ -1,6 +1,6 @@
 // All user-visible strings live here (English only for v1).
 export const t = {
-  appName: "Restaurant Agents",
+  appName: "Brigade",
   newOrder: "New order",
   question: "Question",
   questionPlaceholder: "What do you want to know from the documents?",

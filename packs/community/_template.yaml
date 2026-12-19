@@ -1,0 +1,20 @@
+# Copy to packs/community/<your_pack_id>.yaml and edit. Files starting with "_" are ignored by the loader.
+id: my_pack
+name: What this pack does, in a few words
+goal: One sentence the manager works towards.
+inputs: [question, documents]
+max_waiters: 4
+roles:
+  - id: researcher
+    prompt: Search the knowledge base for evidence. Return short quotes with their chunk ids.
+    tools: [kb_search]
+    model: waiter
+    token_budget: 30000
+  - id: writer
+    prompt: Write the answer only from the findings. Cite every statement as [chunk:<id>].
+    tools: []
+    model: waiter
+    token_budget: 20000
+review_checklist: [answers_the_question, every_claim_cited]
+output_template: answer.md
+require_citations: true

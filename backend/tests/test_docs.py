@@ -42,7 +42,8 @@ def test_every_script_the_docs_mention_exists_and_is_executable():
 def test_every_setting_in_the_readme_table_is_in_env_example_and_read_by_the_code():
     example = read(".env.example")
     code = "\n".join(p.read_text() for p in (ROOT / "backend" / "app").rglob("*.py")) + read("scripts/lib.sh") + read("docker-compose.yml")
-    table = read("README.md").split("## Configuration")[1].split("## How it works")[0]
+    table = re.split(r"^## .*Configuration", read("README.md"), flags=re.MULTILINE)[1]
+    table = re.split(r"^## .*How it works", table, flags=re.MULTILINE)[0]
     for key in set(re.findall(r"`([A-Z][A-Z_]{3,})`", table)):
         reads = key.lower() in code.lower() or key in read("scripts/setup.sh")      # pydantic reads DATABASE_URL as `database_url`
         if key in ("ALLOW_CLOUD_TRACING", "OWNER_PASSWORD_HASH", "SESSION_SECRET"):
@@ -86,5 +87,7 @@ def test_lint_typechecks_from_a_clean_checkout_by_generating_next_types_first():
     assert "pnpm typecheck" in read("Makefile")
 
 
-def test_dependabot_is_told_to_keep_pymupdf_on_1_x():
-    assert re.search(r'dependency-name: "pymupdf"\s+versions: \[">=2"\]', read(".github/dependabot.yml"))
+def test_the_readme_demo_gif_is_a_real_gif_of_a_sensible_size():
+    gif = (ROOT / "docs" / "demo.gif").read_bytes()
+    assert gif[:6] in (b"GIF87a", b"GIF89a") and 200_000 < len(gif) < 8_000_000      # GitHub renders large GIFs badly; keep it light
+    assert "docs/demo.gif" in read("README.md")

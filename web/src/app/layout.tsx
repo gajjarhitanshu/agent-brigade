@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Restaurant Agents",
-  description: "Multi-agent orchestrator",
+  title: "Brigade",
+  description: "Watch your AI agents work like a restaurant kitchen",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

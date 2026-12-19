@@ -1,0 +1,2 @@
+# Alembic's migration template is generated scaffolding: keep it out of the repository language statistics
+backend/migrations/script.py.mako linguist-generated=true

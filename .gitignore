@@ -6,3 +6,5 @@ __pycache__/
 uploads/
 logs/
 launch/
+.DS_Store
+**/.DS_Store

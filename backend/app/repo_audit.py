@@ -64,10 +64,12 @@ def audit_repo(root: Path) -> list[Finding]:
         if SKIP_FILES.search(f) or SELF_EXEMPT.search(f):
             continue
         try:
-            text = (root / f).read_text(errors="ignore")
+            raw = (root / f).read_bytes()
         except (OSError, IsADirectoryError):
             continue
-        findings += scan_text(text, f"file {f}")
+        if b"\0" in raw:        # binary (GIF, MP4, fonts...): random bytes can look like an email address, so do not read them as text
+            continue
+        findings += scan_text(raw.decode("utf-8", errors="ignore"), f"file {f}")
     # the whole history: every added line of every commit
     log = _git(root, "log", "--all", "-p", "--no-color", "--format=commit %h", "-U0")
     sha, current, seen = "?", "", set()

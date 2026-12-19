@@ -62,3 +62,15 @@ def test_only_the_audit_itself_is_exempt_and_other_files_are_still_scanned(tmp_p
     found = [(f.level, f.where) for f in audit_repo(tmp_path) if f.level == "FAIL"]
     assert ("FAIL", "file notes.md") in found and not any("test_repo_audit" in w for _, w in found)
     assert any(w.startswith("history") for _, w in found)                  # the history copy of notes.md is caught too
+
+
+def test_binary_files_are_not_read_as_text(tmp_path):
+    """A demo GIF once failed the audit because random bytes happened to look like an email address."""
+    import subprocess as sp
+    run = lambda *a: sp.run(["git", *a], cwd=tmp_path, check=True, capture_output=True)
+    run("init", "-q"); run("config", "user.email", "dev@users.noreply.github.com"); run("config", "user.name", "dev")
+    (tmp_path / "blob.gif").write_bytes(b"GIF89a\x00\x01" + b" jane.doe@gmail.com " + b"\x00" * 10)      # NUL byte => binary
+    (tmp_path / "notes.txt").write_text("contact jane.doe@gmail.com\n")                                    # the same bytes as text ARE caught
+    run("add", "-A"); run("commit", "-qm", "c")
+    where = {f.where for f in audit_repo(tmp_path) if f.level == "FAIL" and f.where.startswith("file")}
+    assert where == {"file notes.txt"}

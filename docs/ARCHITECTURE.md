@@ -1,6 +1,6 @@
 # Architecture
 
-One page. Detailed design history is in `docs/PHASE*.md` and `PROGRESS.md`.
+One page. How the pack was evaluated: [EVALUATION.md](EVALUATION.md).
 
 ## Processes
 | Process | Role |

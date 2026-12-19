@@ -63,7 +63,7 @@ Anthropic's write-up of their orchestrator-worker research system is a good read
 
 ## What this is not
 - **Not legal advice.** Contract answers end with "This is an automated summary, not legal advice." An 8B local model can misread a clause even when its quotation is exactly right. The checks catch fabrication, not misunderstanding. Always open the cited clauses.
-- **Not fast.** One order takes roughly 2 to 6 minutes on a 16 GB laptop, because the models run locally. Small local models are also weak at multi-clause reasoning; the contract evaluation scored 7 of 8 questions correct, and the repo says plainly where it fails ([docs/PHASE3.md](docs/PHASE3.md)).
+- **Not fast.** One order takes roughly 2 to 6 minutes on a 16 GB laptop, because the models run locally. Small local models are also weak at multi-clause reasoning; the contract evaluation scored 7 of 8 questions correct, and the repo says plainly where it fails ([docs/EVALUATION.md](docs/EVALUATION.md)).
 - **Not multi-user and not for the internet.** One owner per copy; see [SECURITY.md](SECURITY.md).
 - Scanned PDFs (images) are not supported. Word's automatic list numbers are not visible, so those clauses are cited by heading.
 
@@ -173,7 +173,7 @@ make lint      # ruff, eslint, tsc
 make eval      # the contract evaluation on the real local models, about 25 minutes
 make licenses  # dependency licence check      make audit   # secrets and personal data scan
 ```
-The build history, including what went wrong and why, is in [PROGRESS.md](PROGRESS.md) and `docs/PHASE*.md`.
+How it was evaluated, and what went wrong along the way: [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ## Troubleshooting
 | Symptom | Fix |

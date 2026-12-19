@@ -3,7 +3,7 @@ import cleanThree from "./__fixtures__/clean_three_waiters.json";
 import parallel from "./__fixtures__/parallel_two_rejections.json";
 import rejectRetry from "./__fixtures__/reject_retry.json";
 
-/** Real event logs captured from real runs (see PROGRESS.md). */
+/** Real event logs captured from real runs. */
 export const FIXTURES: Record<string, RunEvent[]> = {
   clean_three_waiters: cleanThree as RunEvent[],
   parallel_two_rejections: parallel as RunEvent[],
